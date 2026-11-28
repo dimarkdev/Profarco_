@@ -16,6 +16,15 @@
   const separaMarcas = (lista) => lista.flatMap((x) => String(x.m).split(/\s*[\/,]\s*/).filter(Boolean).map((m) => ({ ...x, m })));
   const esperadosDe = (pdv) => { const p = ((state.usuario && state.usuario.pdvs) || []).find((x) => x.nombre === pdv); return p && p.esperados && p.esperados.length ? separaMarcas(p.esperados) : null; };
   const esperado = (pdv, marca, tipo) => { const e = esperadosDe(pdv); return !e || e.some((x) => claveMarca(x.m) === claveMarca(marca) && claveTipo(x.t) === claveTipo(tipo.nombre || tipo)); };
+  // Espacios contemplados de un punto de venta que todavia no se relevaron (el servidor manda p.relevados). null = sin datos para saberlo.
+  const faltanDe = (p) => {
+    if (!p.esperados || !p.esperados.length || !Array.isArray(p.relevados)) return null;
+    return p.esperados.filter((e) => {
+      const ms = String(e.m).split(/\s*[\/,]\s*/).filter(Boolean).map(claveMarca), t = claveTipo(e.t);
+      const hechos = p.relevados.filter((r) => claveTipo(r.t) === t && ms.includes(claveMarca(r.m))).reduce((a, r) => a + r.n, 0);
+      return hechos < (Number(e.n) || 1);
+    });
+  };
   const marcaDelPunto = (pdv, marca) => { const e = esperadosDe(pdv); return !!e && e.some((x) => claveMarca(x.m) === claveMarca(marca)); };
   // Primero lo que corresponde al punto de venta; el resto (opaco) va despues, sin cambiar su orden.
   const primeroLosDelPunto = (arr, esDelPunto) => arr.map((x, i) => [x, i]).sort((a, b) => (esDelPunto(b[0]) - esDelPunto(a[0])) || (a[1] - b[1])).map((p) => p[0]);
@@ -285,18 +294,25 @@
     const cuando = (d) => d === hoy() ? 'Visitado hoy' : 'Visitado el ' + d.slice(8, 10) + '/' + d.slice(5, 7);
     const lista = (state.usuario.pdvs || []).filter((p) => !q || (p.nombre + ' ' + (p.cadena || '') + ' ' + (p.ciudad || '')).toLowerCase().includes(q));
     // Primero las ciudades; al tocar una se despliegan sus sucursales (con una sola ciudad o al buscar, ya vienen abiertas).
+    // Con datos de lo ya relevado (los manda el servidor): los puntos de venta con espacios contemplados sin relevar van arriba, y el resto lleva la etiqueta "Relevado".
+    const conEstado = (state.usuario.pdvs || []).some((p) => Array.isArray(p.relevados));
+    const faltan = (p) => (conEstado && faltanDe(p)) || [];
+    const pendientes = lista.filter((p) => faltan(p).length).sort((a, b) => String(a.ciudad || '').localeCompare(String(b.ciudad || ''), 'es') || a.nombre.localeCompare(b.nombre, 'es'));
+    const resto = lista.filter((p) => !faltan(p).length);
     const SIN = 'Sin ciudad', grupos = new Map();
-    lista.forEach((p) => { const c = String(p.ciudad || '').trim() || SIN; if (!grupos.has(c)) grupos.set(c, []); grupos.get(c).push(p); });
+    resto.forEach((p) => { const c = String(p.ciudad || '').trim() || SIN; if (!grupos.has(c)) grupos.set(c, []); grupos.get(c).push(p); });
     const ciudades = [...grupos.keys()].sort((a, b) => a === SIN ? 1 : b === SIN ? -1 : a.localeCompare(b, 'es'));
     const abierta = (c) => !!q || ciudades.length === 1 || state.ciudadesAbiertas.has(c);
-    const item = (p) => `<button class="pdv-item ${vis[p.nombre] ? 'visitado' : ''}" data-n="${esc(p.nombre)}" data-ci="${esc(String(p.ciudad || '').trim() || SIN)}">${esc(p.nombre)}${p.cadena ? `<small>${esc(p.cadena)}</small>` : ''}${vis[p.nombre] ? `<i class="chk">✓</i><em class="cuando">${cuando(vis[p.nombre])}</em>` : ''}</button>`;
+    const etiqueta = (p) => { const f = faltan(p); return f.length ? `<em class="falta-t">Falta: ${esc(f.map((e) => `${e.t} ${e.m}`).join(' · '))}</em>` : (conEstado && (p.relevados || []).length ? '<em class="rel-t">Relevado</em>' : ''); };
+    const item = (p) => `<button class="pdv-item ${vis[p.nombre] ? 'visitado' : ''} ${faltan(p).length ? 'falta' : ''}" data-n="${esc(p.nombre)}" data-ci="${esc(String(p.ciudad || '').trim() || SIN)}">${esc(p.nombre)}${p.cadena ? `<small>${esc(p.cadena)}</small>` : ''}${etiqueta(p)}${vis[p.nombre] ? `<i class="chk">✓</i><em class="cuando">${cuando(vis[p.nombre])}</em>` : ''}</button>`;
     // Una ciudad queda completa (verde con check) cuando ya se visitaron todas sus sucursales, aunque la busqueda esté filtrando la lista.
-    const todasDe = (c) => (state.usuario.pdvs || []).filter((p) => (String(p.ciudad || '').trim() || SIN) === c);
+    const todasDe = (c) => (state.usuario.pdvs || []).filter((p) => !faltan(p).length && (String(p.ciudad || '').trim() || SIN) === c);
     const ciudadHtml = (c) => { const ps = grupos.get(c), todas = todasDe(c), nv = todas.filter((p) => vis[p.nombre]).length, ab = abierta(c), completa = todas.length > 0 && nv === todas.length;
       return `<div class="ciudad ${ab ? 'abierta' : ''} ${completa ? 'completa' : ''}"><button type="button" class="ciudad-h" data-c="${esc(c)}" aria-expanded="${ab}"><span><b>${esc(c)}</b><small>${completa ? `Completa · ${nv} de ${todas.length} visitados` : `${ps.length} punto${ps.length === 1 ? '' : 's'} de venta${nv ? ` · ${nv} visitado${nv === 1 ? '' : 's'}` : ''}`}</small></span>${completa ? '<i class="chk">✓</i>' : ''}<i class="chev">›</i></button>${ab ? `<div class="pdv-list">${ps.map(item).join('')}</div>` : ''}</div>`; };
     $app.innerHTML = `<div class="wrap"><h1>Punto de venta</h1><p class="lead">Hola, ${esc(state.usuario.nombre)}</p>
       <input class="in" id="q" style="margin-top:22px" placeholder="Buscar punto de venta…" value="${esc(state.filtroPdv)}" autocomplete="off">
       ${mapaUrl() ? `<a class="btn-mapa" href="${esc(mapaUrl())}" target="_blank" rel="noopener noreferrer"><i class="mapa-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7 9 4z"/><path d="M9 4v13M15 7v13"/></svg></i><span class="mapa-t"><b>Mapa de sucursales</b><small>Mira cuáles quedan cerca y planifica tu ruta</small></span><span class="mapa-go" aria-hidden="true">↗</span></a>` : ''}
+      ${pendientes.length ? `<div class="por-relevar"><h2 class="sec-t">Por relevar · ${pendientes.length}</h2><div class="pdv-list">${pendientes.map(item).join('')}</div></div>${resto.length ? '<h2 class="sec-t">Ya relevados</h2>' : ''}` : ''}
       <div class="ciudades">${lista.length ? ciudades.map(ciudadHtml).join('')
         : '<div class="empty">No tienes puntos de venta asignados.<br>Reporta con soporte.</div>'}</div>
       <p style="text-align:center;margin-top:24px"><button class="link" id="otro">No soy ${esc(state.usuario.nombre)}</button></p></div>`;

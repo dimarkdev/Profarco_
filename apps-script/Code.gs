@@ -104,6 +104,26 @@ function esperados_() {
     return m;
   } catch (err) { return {}; }
 }
+// Lo ya relevado por punto de venta, para que la app ordene los pendientes arriba y marque los completos: { clavePdv: [{ m: marca, t: espacio, n: relevamientos }] }.
+// Un relevamiento son las fotos de la misma marca y espacio del mismo relevador tomadas con menos de 5 segundos de diferencia (normalmente 2 fotos).
+// "Adicional: Puntera" cuenta como "Puntera".
+function relevadosPorPdv_() {
+  try {
+    const grupos = {};
+    listarFotos_().fotos.forEach(function (f) {
+      const tipo = String(f.tipo || '').replace(/^adicional:\s*/i, '');
+      const k = [clavePdv_(f.pdv), f.marca, tipo, f.relevador].join('\u0001');
+      (grupos[k] = grupos[k] || { p: clavePdv_(f.pdv), m: String(f.marca || ''), t: tipo, ts: [] }).ts.push(Number(f.ts) || 0);
+    });
+    const out = {};
+    Object.keys(grupos).forEach(function (k) {
+      const g = grupos[k], ts = g.ts.sort(function (a, b) { return a - b; });
+      let n = 1; for (let i = 1; i < ts.length; i++) if (ts[i] - ts[i - 1] > 5000) n++;
+      (out[g.p] = out[g.p] || []).push({ m: g.m, t: g.t, n: n });
+    });
+    return out;
+  } catch (err) { return {}; }
+}
 function activo_(v) { return ['no', 'n', '0', 'false', 'inactivo'].indexOf(String(v).trim().toLowerCase()) < 0; }
 
 // Filas de una planilla de Maestros (sin el encabezado).
@@ -139,7 +159,8 @@ function doPost(e) {
       const r = filas_('Relevadores').filter(function (x) { return digitos_(x[0]) === ci && activo_(x[2]); })[0];
       if (!r || !ci) return json_({ ok: false, error: 'CI no registrado' });
       const esp = esperados_();
-      const pdvs = filas_('Puntos de venta').filter(function (x) { return activo_(x[3]) && asignado_(x[4], ci); }).map(function (x) { const o = pdvObj_(x); if (esp[clavePdv_(o.nombre)]) o.esperados = esp[clavePdv_(o.nombre)]; return o; });
+      const rel = relevadosPorPdv_();
+      const pdvs = filas_('Puntos de venta').filter(function (x) { return activo_(x[3]) && asignado_(x[4], ci); }).map(function (x) { const o = pdvObj_(x); if (esp[clavePdv_(o.nombre)]) o.esperados = esp[clavePdv_(o.nombre)]; o.relevados = rel[clavePdv_(o.nombre)] || []; return o; });
       return json_({ ok: true, nombre: String(r[1]).trim(), pdvs: pdvs });
     }
     if (b.action === 'foto') return json_({ ok: true, id: guardarFoto_(b) });

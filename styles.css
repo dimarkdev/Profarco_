@@ -752,3 +752,10 @@ button.k-link:focus-visible { outline: 2px solid #3cb3a8; outline-offset: 2px; }
 
 /* Relevamientos seguidos del mismo espacio */
 .rep { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 999px; background: #eaf2fb; color: #1d4f8c; font-size: 11.5px; font-weight: 600; }
+
+/* Lista de puntos de venta: pendientes arriba y etiqueta "Relevado" */
+.sec-t { margin: 22px 0 8px; font-size: 15px; font-weight: 700; color: var(--text-2); }
+.por-relevar .pdv-list { display: grid; gap: 8px; }
+.pdv-item.falta { border: 2px solid #e8a317; background: #fff8e6; }
+.pdv-item .falta-t { display: block; margin-top: 3px; font-style: normal; font-size: 12.5px; font-weight: 600; color: #9a6400; }
+.pdv-item .rel-t { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; background: #e3f4e8; color: #1d7f3e; font-style: normal; font-size: 12px; font-weight: 700; }
