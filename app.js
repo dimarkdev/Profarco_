@@ -25,6 +25,14 @@
       return hechos < (Number(e.n) || 1);
     });
   };
+  // Lo que todavia falta en el punto de venta que se esta relevando, sin contar lo ya hecho en esta visita: [{ e, marcas: [nombres de C.MARCAS], tipoIds }].
+  const faltaAhora = (nombrePdv) => {
+    const p = ((state.usuario && state.usuario.pdvs) || []).find((x) => x.nombre === nombrePdv);
+    return ((p && faltanDe(p)) || []).map((e) => {
+      const ms = String(e.m).split(/\s*[\/,]\s*/).filter(Boolean).map(claveMarca);
+      return { e, marcas: C.MARCAS.filter((m) => ms.includes(claveMarca(m))), tipoIds: C.TIPOS.filter((t) => claveTipo(t.nombre) === claveTipo(e.t)).map((t) => t.id) };
+    }).filter((x) => !x.marcas.some((m) => x.tipoIds.some((t) => state.hechos.has(m + '|' + t))));
+  };
   const marcaDelPunto = (pdv, marca) => { const e = esperadosDe(pdv); return !!e && e.some((x) => claveMarca(x.m) === claveMarca(marca)); };
   // Primero lo que corresponde al punto de venta; el resto (opaco) va despues, sin cambiar su orden.
   const primeroLosDelPunto = (arr, esDelPunto) => arr.map((x, i) => [x, i]).sort((a, b) => (esDelPunto(b[0]) - esDelPunto(a[0])) || (a[1] - b[1])).map((p) => p[0]);
@@ -301,6 +309,7 @@
     const resto = lista.filter((p) => !faltan(p).length);
     const SIN = 'Sin ciudad', grupos = new Map();
     resto.forEach((p) => { const c = String(p.ciudad || '').trim() || SIN; if (!grupos.has(c)) grupos.set(c, []); grupos.get(c).push(p); });
+    const pendPorCiudad = []; pendientes.forEach((p) => { const c = String(p.ciudad || '').trim() || SIN; const g = pendPorCiudad.find((x) => x[0] === c); if (g) g[1].push(p); else pendPorCiudad.push([c, [p]]); });
     const ciudades = [...grupos.keys()].sort((a, b) => a === SIN ? 1 : b === SIN ? -1 : a.localeCompare(b, 'es'));
     const abierta = (c) => !!q || ciudades.length === 1 || state.ciudadesAbiertas.has(c);
     const etiqueta = (p) => { const f = faltan(p); return f.length ? `<em class="falta-t">Falta: ${esc(f.map((e) => `${e.t} ${e.m}`).join(' · '))}</em>` : (conEstado && (p.relevados || []).length ? '<em class="rel-t">Relevado</em>' : ''); };
@@ -312,7 +321,7 @@
     $app.innerHTML = `<div class="wrap"><h1>Punto de venta</h1><p class="lead">Hola, ${esc(state.usuario.nombre)}</p>
       <input class="in" id="q" style="margin-top:22px" placeholder="Buscar punto de venta…" value="${esc(state.filtroPdv)}" autocomplete="off">
       ${mapaUrl() ? `<a class="btn-mapa" href="${esc(mapaUrl())}" target="_blank" rel="noopener noreferrer"><i class="mapa-ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4 3 6.5v13L9 17l6 3 6-2.5v-13L15 7 9 4z"/><path d="M9 4v13M15 7v13"/></svg></i><span class="mapa-t"><b>Mapa de sucursales</b><small>Mira cuáles quedan cerca y planifica tu ruta</small></span><span class="mapa-go" aria-hidden="true">↗</span></a>` : ''}
-      ${pendientes.length ? `<div class="por-relevar"><h2 class="sec-t">Por relevar · ${pendientes.length}</h2><div class="pdv-list">${pendientes.map(item).join('')}</div></div>${resto.length ? '<h2 class="sec-t">Ya relevados</h2>' : ''}` : ''}
+      ${pendientes.length ? `<div class="por-relevar"><h2 class="sec-t">Por relevar · ${pendientes.length}</h2>${pendPorCiudad.map(([c, ps]) => `<div class="ciudad-falta"><b>${esc(c)}</b><small>${ps.length} por relevar</small></div><div class="pdv-list">${ps.map(item).join('')}</div>`).join('')}</div>${resto.length ? '<h2 class="sec-t">Ya relevados</h2>' : ''}` : ''}
       <div class="ciudades">${lista.length ? ciudades.map(ciudadHtml).join('')
         : '<div class="empty">No tienes puntos de venta asignados.<br>Reporta con soporte.</div>'}</div>
       <p style="text-align:center;margin-top:24px"><button class="link" id="otro">No soy ${esc(state.usuario.nombre)}</button></p></div>`;
@@ -335,9 +344,12 @@
     const hecha = (m) => nHechos(m) > 0;
     // Check de la marca: "Relevado" si ya se hicieron todos los espacios contemplados; "1 de 2" si faltan.
     const checkMarca = (m) => { const n = nHechos(m), tot = esperadosDe(state.pdv) ? tiposDeMarca(m).filter((t) => esperado(state.pdv, m, t)).length : 0; return n ? `<span class="hecho-m">✓ ${tot && n < tot ? `${n} de ${tot}` : 'Relevado'}</span>` : ''; };
+    // En amarillo: las marcas que todavia tienen espacios por relevar en este punto de venta (con el nombre del espacio).
+    const fal = faltaAhora(state.pdv), faltaM = (m) => fal.filter((x) => x.marcas.includes(m)), faltaTxt = (m) => [...new Set(faltaM(m).map((x) => x.e.t))].join(' · ');
     $app.innerHTML = `<div class="wrap"><h1>Marca</h1><p class="lead">¿Qué marca vas a relevar?</p>
       <div class="row" style="margin-top:22px"><button class="back" id="atras" aria-label="Volver">${ICON_BACK}</button><div class="sede">${esc(state.pdv)}</div></div>
-      <div class="marcas">${primeroLosDelPunto(C.MARCAS, (m) => marcaDelPunto(state.pdv, m) || !esperadosDe(state.pdv)).map((m) => `<button class="marca-b ${hecha(m) ? 'hecha' : ''} ${marcaDelPunto(state.pdv, m) ? 'asignada' : ''}" data-m="${esc(m)}">${esc(m)}${checkMarca(m)}</button>`).join('')}</div>
+      <div class="marcas">${primeroLosDelPunto(C.MARCAS, (m) => marcaDelPunto(state.pdv, m) || !esperadosDe(state.pdv)).sort((a, b) => (faltaM(b).length > 0) - (faltaM(a).length > 0)).map((m) => `<button class="marca-b ${hecha(m) ? 'hecha' : ''} ${marcaDelPunto(state.pdv, m) ? 'asignada' : ''} ${faltaM(m).length ? 'falta' : ''}" data-m="${esc(m)}">${esc(m)}${checkMarca(m)}${faltaM(m).length ? `<small class="falta-m">Falta: ${esc(faltaTxt(m))}</small>` : ''}</button>`).join('')}</div>
+      ${fal.length ? '<p class="leyenda"><i class="pto amar"></i><span>Falta relevar en este punto de venta</span></p>' : ''}
       ${esperadosDe(state.pdv) ? '<p class="leyenda"><i class="pto"></i><span>Marca contemplada en este punto de venta</span></p>' : ''}
       ${state.hechos.size ? '<button class="btn primary block" id="fin" style="margin-top:22px">Finalizar visita</button>' : ''}</div>`;
     document.getElementById('atras').onclick = () => ir('pdv');
@@ -357,11 +369,14 @@
   }
 
   function pasoTipos() {
+    // En amarillo: los espacios de esta marca que todavia faltan en este punto de venta.
+    const fal = faltaAhora(state.pdv), pend = (t) => fal.some((x) => x.marcas.includes(state.marca) && x.tipoIds.includes(t.id));
     const ico = '<svg viewBox="0 0 24 24" width="54" height="54" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>';
     $app.innerHTML = `<div class="wrap"><h1>Tipo de espacio</h1><p class="lead">Selecciona el espacio a auditar</p>
       <div class="row" style="margin-top:22px"><button class="back" id="atras" aria-label="Volver">${ICON_BACK}</button><div class="sede">${esc(state.pdv)}</div></div>
       <div class="sede-sub"><span>${esc(state.marca)}${state.colab === '*' ? ' + colaboraciones' : state.colab ? ' + ' + esc(state.colab) : ''}</span></div>
-      <div class="tiles">${primeroLosDelPunto(tiposDeMarca(state.marca), (t) => esperado(state.pdv, state.marca, t)).map((t) => `<button class="tile ${t.img ? '' : 'sin-img'} ${esperado(state.pdv, state.marca, t) ? (esperadosDe(state.pdv) ? 'esp' : '') : 'fuera'}" data-t="${t.id}" style="background:${t.color}">${state.hechos.has(state.marca + '|' + t.id) ? `<span class="hecho">✓ Relevado</span>${esperado(state.pdv, state.marca, t) ? '' : '<span class="adic">Adicional</span>'}` : ''}${t.img ? `<img src="${t.img}" alt="">` : `<span class="tile-ico">${ico}</span>`}<b>${esc(t.nombre)}</b></button>`).join('')}</div>
+      <div class="tiles">${primeroLosDelPunto(tiposDeMarca(state.marca), (t) => esperado(state.pdv, state.marca, t)).sort((a, b) => (pend(b) ? 1 : 0) - (pend(a) ? 1 : 0)).map((t) => `<button class="tile ${t.img ? '' : 'sin-img'} ${esperado(state.pdv, state.marca, t) ? (esperadosDe(state.pdv) ? 'esp' : '') : 'fuera'} ${pend(t) ? 'pend' : ''}" data-t="${t.id}" style="background:${t.color}">${state.hechos.has(state.marca + '|' + t.id) ? `<span class="hecho">✓ Relevado</span>${esperado(state.pdv, state.marca, t) ? '' : '<span class="adic">Adicional</span>'}` : (pend(t) ? '<span class="falta-b">Falta relevar</span>' : '')}${t.img ? `<img src="${t.img}" alt="">` : `<span class="tile-ico">${ico}</span>`}<b>${esc(t.nombre)}</b></button>`).join('')}</div>
+      ${fal.length ? '<p class="leyenda"><i class="pto amar"></i><span>Falta relevar en este punto de venta</span></p>' : ''}
       ${esperadosDe(state.pdv) ? '<p class="leyenda"><i class="pto"></i><span>Espacio contemplado en el acuerdo · los demás también se pueden relevar y quedan como adicionales</span></p>' : ''}
       ${state.hechos.size ? '<button class="btn primary block" id="fin" style="margin-top:22px">Finalizar visita</button>' : ''}</div>`;
     document.getElementById('atras').onclick = () => ir(state.hayColab ? 'colab' : 'marca');
