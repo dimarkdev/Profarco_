@@ -9,6 +9,8 @@
   const tipoDe = (id) => C.TIPOS.find((t) => t.id === id || t.nombre === id) || C.TIPOS.find((t) => claveTipo(t.nombre) === claveTipo(id));   // reconoce nombres viejos ("Bandeja / lateral" = "Lateral")
   // Todos los espacios aparecen para cualquier marca (sin condicionar por marca).
   const tiposDeMarca = () => C.TIPOS;
+  // Nombre que se muestra de la marca (el dato guardado no cambia).
+  const verM = (m) => (C.NOMBRE_MARCA || {})[m] || m;
   // Espacios esperados por punto de venta (planilla "Espacios por punto de venta"). Sin datos del punto: todo vale.
   const claveMarca = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
   const claveTipo = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').map((w) => w.replace(/s$/, '')).join(' ').replace(/^(bandeja|lateral)$/, 'bandeja lateral');
@@ -313,7 +315,7 @@
     const pendPorCiudad = []; pendientes.forEach((p) => { const c = String(p.ciudad || '').trim() || SIN; const g = pendPorCiudad.find((x) => x[0] === c); if (g) g[1].push(p); else pendPorCiudad.push([c, [p]]); });
     const ciudades = [...grupos.keys()].sort((a, b) => a === SIN ? 1 : b === SIN ? -1 : a.localeCompare(b, 'es'));
     const abierta = (c) => !!q || ciudades.length === 1 || state.ciudadesAbiertas.has(c);
-    const etiqueta = (p) => { const f = faltan(p); return f.length ? `<em class="falta-t">Falta: ${esc(f.map((e) => `${e.t} ${e.m}`).join(' · '))}</em>` : (conEstado && (p.relevados || []).length ? '<em class="rel-t">Relevado</em>' : ''); };
+    const etiqueta = (p) => { const f = faltan(p); return f.length ? `<em class="falta-t">Falta: ${esc(f.map((e) => `${e.t} ${verM(e.m)}`).join(' · '))}</em>` : (conEstado && (p.relevados || []).length ? '<em class="rel-t">Relevado</em>' : ''); };
     const item = (p) => `<button class="pdv-item ${vis[p.nombre] ? 'visitado' : ''} ${faltan(p).length ? 'falta' : ''}" data-n="${esc(p.nombre)}" data-ci="${esc(String(p.ciudad || '').trim() || SIN)}">${esc(p.nombre)}${p.cadena ? `<small>${esc(p.cadena)}</small>` : ''}${etiqueta(p)}${vis[p.nombre] ? `<i class="chk">✓</i><em class="cuando">${cuando(vis[p.nombre])}</em>` : ''}</button>`;
     // Una ciudad queda completa (verde con check) cuando ya se visitaron todas sus sucursales, aunque la busqueda esté filtrando la lista.
     const todasDe = (c) => (state.usuario.pdvs || []).filter((p) => !faltan(p).length && (String(p.ciudad || '').trim() || SIN) === c);
@@ -349,7 +351,7 @@
     const fal = faltaAhora(state.pdv), faltaM = (m) => fal.filter((x) => x.marcas.includes(m)), faltaTxt = (m) => [...new Set(faltaM(m).map((x) => x.e.t))].join(' · ');
     $app.innerHTML = `<div class="wrap"><h1>Marca</h1><p class="lead">¿Qué marca vas a relevar?</p>
       <div class="row" style="margin-top:22px"><button class="back" id="atras" aria-label="Volver">${ICON_BACK}</button><div class="sede">${esc(state.pdv)}</div></div>
-      <div class="marcas">${primeroLosDelPunto(C.MARCAS, (m) => marcaDelPunto(state.pdv, m) || !esperadosDe(state.pdv)).sort((a, b) => (faltaM(b).length > 0) - (faltaM(a).length > 0)).map((m) => `<button class="marca-b ${hecha(m) ? 'hecha' : ''} ${marcaDelPunto(state.pdv, m) ? 'asignada' : ''} ${faltaM(m).length ? 'falta' : ''}" data-m="${esc(m)}">${esc(m)}${checkMarca(m)}${faltaM(m).length ? `<small class="falta-m">Falta: ${esc(faltaTxt(m))}</small>` : ''}</button>`).join('')}</div>
+      <div class="marcas">${primeroLosDelPunto(C.MARCAS, (m) => marcaDelPunto(state.pdv, m) || !esperadosDe(state.pdv)).sort((a, b) => (faltaM(b).length > 0) - (faltaM(a).length > 0)).map((m) => `<button class="marca-b ${hecha(m) ? 'hecha' : ''} ${marcaDelPunto(state.pdv, m) ? 'asignada' : ''} ${faltaM(m).length ? 'falta' : ''}" data-m="${esc(m)}">${esc(verM(m))}${checkMarca(m)}${faltaM(m).length ? `<small class="falta-m">Falta: ${esc(faltaTxt(m))}</small>` : ''}</button>`).join('')}</div>
       ${fal.length ? '<p class="leyenda"><i class="pto amar"></i><span>Falta relevar en este punto de venta</span></p>' : ''}
       ${esperadosDe(state.pdv) ? '<p class="leyenda"><i class="pto"></i><span>Marca contemplada en este punto de venta</span></p>' : ''}
       ${state.hechos.size ? '<button class="btn primary block" id="fin" style="margin-top:22px">Finalizar visita</button>' : ''}</div>`;
@@ -361,8 +363,8 @@
   // Marcas que tienen planogramas en colaboracion con otra: se elige "solo la marca" o "la marca + la otra" antes de los espacios.
   function pasoColab() {
     const m = state.marca, cs = colaboraciones(m);
-    const ops = [{ v: '', t: 'Solo ' + m, d: 'Espacios propios de la marca' }, ...cs.map((c) => ({ v: c, t: m + ' + ' + c, d: 'Colaboración entre las dos marcas' })), ...(cs.length > 1 ? [{ v: '*', t: 'Todas las colaboraciones', d: 'Con cualquier otra marca' }] : [])];
-    $app.innerHTML = `<div class="wrap"><h1>${esc(m)}</h1><p class="lead">¿Qué vas a relevar?</p>
+    const ops = [{ v: '', t: 'Solo ' + verM(m), d: 'Espacios propios de la marca' }, ...cs.map((c) => ({ v: c, t: verM(m) + ' + ' + c, d: 'Colaboración entre las dos marcas' })), ...(cs.length > 1 ? [{ v: '*', t: 'Todas las colaboraciones', d: 'Con cualquier otra marca' }] : [])];
+    $app.innerHTML = `<div class="wrap"><h1>${esc(verM(m))}</h1><p class="lead">¿Qué vas a relevar?</p>
       <div class="row" style="margin-top:22px"><button class="back" id="atras" aria-label="Volver">${ICON_BACK}</button><div class="sede">${esc(state.pdv)}</div></div>
       <div class="marcas">${ops.map((o, k) => `<button class="marca-b colab" data-c="${k}">${esc(o.t)}<small>${esc(o.d)}</small></button>`).join('')}</div></div>`;
     document.getElementById('atras').onclick = () => ir('marca');
@@ -375,7 +377,7 @@
     const ico = '<svg viewBox="0 0 24 24" width="54" height="54" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>';
     $app.innerHTML = `<div class="wrap"><h1>Tipo de espacio</h1><p class="lead">Selecciona el espacio a auditar</p>
       <div class="row" style="margin-top:22px"><button class="back" id="atras" aria-label="Volver">${ICON_BACK}</button><div class="sede">${esc(state.pdv)}</div></div>
-      <div class="sede-sub"><span>${esc(state.marca)}${state.colab === '*' ? ' + colaboraciones' : state.colab ? ' + ' + esc(state.colab) : ''}</span></div>
+      <div class="sede-sub"><span>${esc(verM(state.marca))}${state.colab === '*' ? ' + colaboraciones' : state.colab ? ' + ' + esc(state.colab) : ''}</span></div>
       <div class="tiles">${primeroLosDelPunto(tiposDeMarca(state.marca), (t) => esperado(state.pdv, state.marca, t)).sort((a, b) => (pend(b) ? 1 : 0) - (pend(a) ? 1 : 0)).map((t) => `<button class="tile ${t.img ? '' : 'sin-img'} ${esperado(state.pdv, state.marca, t) ? (esperadosDe(state.pdv) ? 'esp' : '') : 'fuera'} ${pend(t) ? 'pend' : ''}" data-t="${t.id}" style="background:${t.color}">${state.hechos.has(state.marca + '|' + t.id) ? `<span class="hecho">✓ Relevado</span>${esperado(state.pdv, state.marca, t) ? '' : '<span class="adic">Adicional</span>'}` : (pend(t) ? '<span class="falta-b">Falta relevar</span>' : '')}${t.img ? `<img src="${t.img}" alt="">` : `<span class="tile-ico">${ico}</span>`}<b>${esc(t.nombre)}</b></button>`).join('')}</div>
       ${fal.length ? '<p class="leyenda"><i class="pto amar"></i><span>Falta relevar en este punto de venta</span></p>' : ''}
       ${esperadosDe(state.pdv) ? '<p class="leyenda"><i class="pto"></i><span>Espacio contemplado en el acuerdo · los demás también se pueden relevar y quedan como adicionales</span></p>' : ''}
@@ -396,7 +398,7 @@
     const m = document.createElement('div'); m.className = 'modal';
     m.innerHTML = `<div class="modal-card"><button class="x" data-x aria-label="Cerrar">×</button>
       <h2>Este espacio no forma parte de la lista</h2>
-      <div class="sub"><b>${esc(state.marca)}</b> · ${esc(t.nombre)} no figura entre los espacios de ${esc(state.pdv)}. Puede relevarlo igual.</div>
+      <div class="sub"><b>${esc(verM(state.marca))}</b> · ${esc(t.nombre)} no figura entre los espacios de ${esc(state.pdv)}. Puede relevarlo igual.</div>
       <textarea class="in" id="xtxt" rows="3" placeholder="Motivo (opcional)" style="margin-top:12px;width:100%"></textarea>
       <div class="row" style="margin-top:14px;gap:10px"><button class="btn" data-no>Cancelar</button><button class="btn teal" data-ok>Relevar igual</button></div></div>`;
     const ok = m.querySelector('[data-ok]');
@@ -441,7 +443,7 @@
       vistas.add(i);
       const listo = !ps.length || vistas.size === ps.length;
       m.innerHTML = `<div class="modal-card"><button class="x" data-x aria-label="Cerrar">×</button>
-        <h2>Planograma de Referencia</h2><div class="sub">${esc(state.marca)} · ${esc(state.tipo.nombre)}</div>
+        <h2>Planograma de Referencia</h2><div class="sub">${esc(verM(state.marca))} · ${esc(state.tipo.nombre)}</div>
         ${vars.length > 1 ? `<div class="vars" role="group" aria-label="Variante del planograma">${vars.map((v, k) => `<button type="button" class="var-b ${k === vi ? 'on' : ''}" data-v="${k}">${esc(v.etiqueta)}</button>`).join('')}</div>` : ''}
         ${ps.length ? `<div class="ref"><img src="${esc(ps[i].url)}" alt="Planograma">
             ${ps.length > 1 ? '<button class="arrow l" data-n="-1" aria-label="Anterior">‹</button><button class="arrow r" data-n="1" aria-label="Siguiente">›</button>' : ''}</div>
@@ -468,7 +470,7 @@
     state.fotos = base.slice();
     const el = document.createElement('div');
     el.className = 'cam';
-    el.innerHTML = `<div class="cam-top"><div class="cam-pill">Tomar foto de: ${esc(state.marca)} · ${esc(state.tipo.nombre)}</div></div>
+    el.innerHTML = `<div class="cam-top"><div class="cam-pill">Tomar foto de: ${esc(verM(state.marca))} · ${esc(state.tipo.nombre)}</div></div>
       <div class="cam-view"><video playsinline muted autoplay></video><div class="cam-grid"><i></i><i></i><i></i><i></i></div><div class="flash"></div>
         <button class="cam-ref" data-ref>${ICON_IMG} Ver referencia</button><div class="cam-count" data-count></div><div class="cam-msg hide" data-msg></div>
         <div class="cam-zoom hide" data-zoom><button type="button" data-zm aria-label="Alejar">−</button><input type="range" min="1" max="4" step="0.1" value="1" data-zr aria-label="Zoom"><button type="button" data-zp aria-label="Acercar">+</button><span data-zv>1×</span></div>
@@ -550,7 +552,7 @@
     let nro = 0;
     const falta = () => sel.has('presente_no') && !String(state.obs || '').trim();   // si la marca no está, la observación es obligatoria
     const completo = visibles.every((q) => q.opciones.some((o) => sel.has(o.id))) && !falta();
-    $app.innerHTML = `<div class="wrap"><h1>Relevamiento</h1><p class="lead">${esc(state.pdv)} · ${esc(state.marca)} · ${esc(state.tipo.nombre)}</p>
+    $app.innerHTML = `<div class="wrap"><h1>Relevamiento</h1><p class="lead">${esc(state.pdv)} · ${esc(verM(state.marca))} · ${esc(state.tipo.nombre)}</p>
       <div class="row" style="margin-top:14px"><button class="back" id="abandonar" aria-label="Abandonar relevamiento">${ICON_BACK}</button></div>
       <div class="thumbs">${state.fotos.map((f, i) => `<div class="foto"><img src="${esc(f.url)}" alt="Ver foto" data-ver="${i}"><button class="x" data-del="${i}" aria-label="Quitar">×</button></div>`).join('')}</div>
       ${visibles.map((q) => `<div class="preg"><h2>${q.numero ? ++nro + '. ' : ''}${esc(q.titulo)}</h2>${q.nota ? `<p class="muted">${esc(q.nota)}</p>` : ''}
@@ -717,7 +719,7 @@
     const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
     const palabras = norm(f.q).split(/\s+/).filter(Boolean);
     const cadenaDe = {}; state.pdvs.forEach((p) => { cadenaDe[p.nombre] = p.cadena || ''; });
-    const pajar = (x) => norm([x.pdv, cadenaDe[x.pdv], x.marca, x.tipo, fmtFecha(x.ts), diaISO(x.ts), ...(x.criterios || []).map((id) => criterioDe(id).texto)].join(' '));
+    const pajar = (x) => norm([x.pdv, cadenaDe[x.pdv], x.marca, verM(x.marca), x.tipo, fmtFecha(x.ts), diaISO(x.ts), ...(x.criterios || []).map((id) => criterioDe(id).texto)].join(' '));
     const coincide = (x) => !palabras.length || ((s) => palabras.every((w) => s.includes(w)))(pajar(x));
     const coincidePdv = (nombre) => !palabras.length || ((s) => palabras.every((w) => s.includes(w)))(norm(nombre + ' ' + (cadenaDe[nombre] || '')));
     const enfoque = document.activeElement && document.activeElement.id === 'bq' ? document.activeElement.selectionStart : -1;
@@ -840,9 +842,9 @@
       carData.ref = refs.map((q) => q.url); carData.foto = sel.fotos.map((x) => x.url);
       const resp = C.PREGUNTAS.map((q) => { const o = q.opciones.find((x) => crit.includes(x.id)); return o ? { q, o } : null; }).filter(Boolean);
       const neg = resp.filter((r) => r.o.tono !== 'ok');
-      tituloEval = `Evaluación de góndola · ${esc(sel.pdv)}${sel.marca ? ' · ' + esc(sel.marca) : ''}`;
+      tituloEval = `Evaluación de góndola · ${esc(sel.pdv)}${sel.marca ? ' · ' + esc(verM(sel.marca)) : ''}`;
       const chipResp = (r) => `<span class="chip ${r.o.tono === 'bad' ? 'red' : r.o.tono === 'warn' ? 'org' : 'grn'}"><b>${esc(r.q.corto)}:</b> ${esc(r.o.texto)}</span>`;
-      const resumen = `${sel.marca ? sel.marca + ' · ' : ''}${sel.tipo} en ${sel.pdv}: ${r ? criterioDe(r).texto.toLowerCase() : 'sin resultado registrado'}. ` +
+      const resumen = `${sel.marca ? verM(sel.marca) + ' · ' : ''}${sel.tipo} en ${sel.pdv}: ${r ? criterioDe(r).texto.toLowerCase() : 'sin resultado registrado'}. ` +
         (neg.length ? `Observaciones: ${neg.map((x) => x.q.corto.toLowerCase() + ' (' + x.o.texto.toLowerCase() + ')').join('; ')}.` : 'Todas las respuestas fueron favorables.') + (obsDe(sel) ? ` Observación del relevador: ${obsDe(sel)}` : '');
       // Si hay mas de una imagen, al pasar el mouse aparece un degradado suave en los costados para cambiar de imagen.
       const carro = (key, urls, alt, vacio, i0, girar) => (urls.length
@@ -850,11 +852,11 @@
           ? `<button class="car-e l" data-d="-1" aria-label="Anterior">‹</button><button class="car-e r" data-d="1" aria-label="Siguiente">›</button><div class="car-d">${urls.map((_, k) => `<i class="${k === i0 ? 'on' : ''}"></i>`).join('')}</div>` : ''}</div>`
         : `<div class="cmp-f"><div class="cmp-vacio">${vacio}</div></div>`);
       const nF = sel.fotos.length;
-      cmp = `<div class="cmp-bar"><label class="cmp-sel"><span>Góndola auditada</span><select id="selfoto">${V.map((v, i) => `<option value="${esc(v.id)}" ${i === idx ? 'selected' : ''}>${esc(v.pdv)} · ${esc(v.marca || '')} · ${esc(v.tipo)} · ${fmtFecha(v.ts)}${v.fotos.length > 1 ? ` · ${v.fotos.length} fotos` : ''}</option>`).join('')}</select></label>
+      cmp = `<div class="cmp-bar"><label class="cmp-sel"><span>Góndola auditada</span><select id="selfoto">${V.map((v, i) => `<option value="${esc(v.id)}" ${i === idx ? 'selected' : ''}>${esc(v.pdv)} · ${esc(verM(v.marca || ''))} · ${esc(v.tipo)} · ${fmtFecha(v.ts)}${v.fotos.length > 1 ? ` · ${v.fotos.length} fotos` : ''}</option>`).join('')}</select></label>
           <div class="cmp-nav"><button class="ic-btn" id="prev" ${idx === 0 ? 'disabled' : ''} aria-label="Anterior">‹</button><span>${idx + 1} / ${V.length}</span><button class="ic-btn" id="next" ${idx === V.length - 1 ? 'disabled' : ''} aria-label="Siguiente">›</button></div></div>
         <div class="cmp-t"><span>Comparativa visual</span></div>
         <div class="cmp">
-          <div class="cmp-c"><div class="cmp-l">Planograma ideal</div>${carro('ref', carData.ref, 'Planograma ideal', 'Sin planograma de referencia para esta zona', 0)}<small>${esc(sel.marca || '')} · ${esc(sel.tipo)} · ${!refs.length ? 'Sin planograma cargado' : refs[0].pdv !== '*' ? esc(refs[0].pdv) : 'Planograma general'}${refs.length > 1 ? ` · ${refs.length} imágenes` : ''}</small></div>
+          <div class="cmp-c"><div class="cmp-l">Planograma ideal</div>${carro('ref', carData.ref, 'Planograma ideal', 'Sin planograma de referencia para esta zona', 0)}<small>${esc(verM(sel.marca || ''))} · ${esc(sel.tipo)} · ${!refs.length ? 'Sin planograma cargado' : refs[0].pdv !== '*' ? esc(refs[0].pdv) : 'Planograma general'}${refs.length > 1 ? ` · ${refs.length} imágenes` : ''}</small></div>
           <div class="cmp-arrow" aria-hidden="true"><span class="line"></span><i>→</i><span class="line"></span></div>
           <div class="cmp-c"><div class="cmp-l">Foto auditada</div>${carro('foto', carData.foto, 'Foto auditada', 'Sin imagen', ini, true)}<small>${esc(sel.pdv)} · ${fmtFecha(sel.ts)}${nF > 1 ? ` · ${nF} fotos` : ''}</small></div>
         </div>
@@ -866,7 +868,7 @@
         </div>`;
     }
 
-    const select = (k, label, vals) => `<label class="f-sel"><span>${label}</span><select data-f="${k}"><option value="">Todos</option>${vals.map((v) => `<option ${f[k] === v ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></label>`;
+    const select = (k, label, vals) => `<label class="f-sel"><span>${label}</span><select data-f="${k}"><option value="">Todos</option>${vals.map((v) => `<option value="${esc(v)}" ${f[k] === v ? 'selected' : ''}>${esc(k === 'marca' ? verM(v) : v)}</option>`).join('')}</select></label>`;
     const per = (id, txt) => `<button class="seg-b ${state.periodo === id ? 'on' : ''}" data-p="${id}">${txt}</button>`;
     const nav = (id, ic, txt) => `<button class="nav-b ${vista === id ? 'on' : ''}" data-v="${id}">${svg(ic, 19)}<span>${txt}</span></button>`;
     // Punto de venta: lista con casillas. Se escribe para filtrar la lista (por nombre, cadena o ciudad) y se tildan los que se quieren ver.
@@ -887,7 +889,7 @@
     // ── Visitas incompletas: motivo por el que no se relevaron todos los espacios ──
     const notas = (S.notas || []).filter((x) => (!f.desde || diaISO(x.ts) >= f.desde) && (!f.hasta || diaISO(x.ts) <= f.hasta) && (!f.pdvs.length || f.pdvs.includes(x.pdv)) && (!f.marca || x.marca === f.marca)).sort((a, b) => b.ts - a.ts);
     const panelNotas = (lista, tit, sub, vacio, pref) => `<section class="panel"><div class="p-head"><i class="k-ico warn">${svg('warn', 18)}</i><div><h2>${tit}</h2><p>${sub}</p></div></div>
-            ${lista.length ? lista.map((x) => `<div class="vis"><div class="vis-h"><div><b>${esc(x.pdv)} · ${esc(x.marca || '')}</b><small>${fmtFecha(x.ts)}</small></div><span class="chip org">${esc(String(x.tipo || '').replace(pref, ''))}</span></div><div class="an-l" style="margin-top:8px">Justificación</div><div class="an-box" style="min-height:0">${esc(x.texto)}</div></div>`).join('') : `<div class="empty">${vacio}</div>`}</section>`;
+            ${lista.length ? lista.map((x) => `<div class="vis"><div class="vis-h"><div><b>${esc(x.pdv)} · ${esc(verM(x.marca || ''))}</b><small>${fmtFecha(x.ts)}</small></div><span class="chip org">${esc(String(x.tipo || '').replace(pref, ''))}</span></div><div class="an-l" style="margin-top:8px">Justificación</div><div class="an-box" style="min-height:0">${esc(x.texto)}</div></div>`).join('') : `<div class="empty">${vacio}</div>`}</section>`;
     const notasAdic = notas.filter((x) => /^Adicional:/.test(x.tipo || ''));
     // Solo se muestra lo que hoy configura el formulario: los espacios adicionales (fuera de la lista contemplada). Las notas "Sin relevar" antiguas ya no se muestran.
     // El panel "Espacios fuera de la lista" ya no se muestra al cliente. El registro sigue guardando cada caso (nota "Adicional: ...") como identificador.
@@ -918,7 +920,7 @@
               ${kpi('warn', 'cumple', 'Cumplimiento', pctCumple === null ? '–' : pctCumple + '%', `<div class="k-bar"><b class="ok" style="width:${pctCumple || 0}%"></b></div>`, 'eval')}
             </div><div class="k-nota">Avance: ${pctRuta === null ? '–' : pctRuta + '%'} de los puntos de venta ya relevados (${relevados} de ${pdvsVista.length}). Cumplimiento: ${conRes ? `${c} de ${conRes} góndolas auditadas cumplen` : 'aún no hay góndolas auditadas'}; los puntos de venta sin relevar no entran en este porcentaje.${notasAdic.length ? ` Espacios encontrados fuera de lo contemplado en los acuerdos: ${notasAdic.length}.` : ''}</div></section>
           <section class="panel" id="s-mar"><div class="p-head"><i class="k-ico warn">${svg('foto', 18)}</i><div><h2>Marcas con más relevamientos</h2><p>Cantidad de góndolas relevadas por marca en el período.</p></div></div>
-            ${marcasR.length ? marcasR.map((z) => `<div class="mr-row"><span>${esc(z.m)}</span><div class="mr-t"><i style="width:${(z.n / marcasR[0].n) * 100}%"></i></div><b>${z.n}</b></div>`).join('') : '<div class="empty">Sin relevamientos</div>'}</section>
+            ${marcasR.length ? marcasR.map((z) => `<div class="mr-row"><span>${esc(verM(z.m))}</span><div class="mr-t"><i style="width:${(z.n / marcasR[0].n) * 100}%"></i></div><b>${z.n}</b></div>`).join('') : '<div class="empty">Sin relevamientos</div>'}</section>
           <section class="panel" id="s-cad"><div class="p-head"><i class="k-ico az">${svg('grid', 18)}</i><div><h2>Estado por cadena</h2><p>Avance de relevamiento de cada cadena. Toca "Ver puntos de venta" para abrir su detalle.</p></div></div>
             <div class="cr-list">${filasCad.length ? filasCad.map((x) => { const a = pct(x.rel, x.total) || 0; return `<div class="cr"><div class="cr-n"><b>${esc(x.nombre)}</b><button type="button" class="cr-ver" data-cad="${esc(x.nombre)}">Ver puntos de venta →</button></div>
               <div class="cr-m"><div class="cr-bar"><i style="width:${a}%"></i></div><div class="cr-leg"><span><i class="ok"></i><b>${x.rel}</b> relevados</span><span><i class="pend"></i><b>${x.total - x.rel}</b> sin relevar</span><span class="mut">· total ${x.total}</span><span class="cr-p">${a}%</span></div></div></div>`; }).join('') : '<div class="empty">Sin cadenas</div>'}</div></section>
@@ -937,7 +939,7 @@
     const listaEsp = Object.values(gruposEsp).sort((a, b) => b.ts - a.ts);
     const nom = (x) => esc(String(x.tipo || '').replace(/^[^:]+:\s*/, ''));
     const panelEsp = `<section class="panel" id="s-noenc"><div class="p-head"><i class="k-ico warn">${svg('warn', 18)}</i><div><h2>Espacios no encontrados y adicionales</h2><p>A la izquierda, los espacios acordados que no se encontraron en el local; a la derecha, sus observaciones. Abajo, los espacios que sí se encontraron en su lugar.</p></div></div>
-      ${listaEsp.length ? listaEsp.map((g) => `<div class="vis"><div class="vis-h"><div><b>${esc(g.pdv)} · ${esc(g.marca)}</b><small>${fmtFecha(g.ts)}</small></div></div>
+      ${listaEsp.length ? listaEsp.map((g) => `<div class="vis"><div class="vis-h"><div><b>${esc(g.pdv)} · ${esc(verM(g.marca))}</b><small>${fmtFecha(g.ts)}</small></div></div>
         ${g.no.length ? `<div class="esp2"><div class="esp2-b rojo"><small>Espacios no encontrados (${g.no.length})</small>${g.no.map((n1) => `<div class="esp2-t"><span class="chip res bad">No se encontró</span> <b>${nom(n1)}</b></div>`).join('')}</div>
             <div class="esp2-f" aria-hidden="true">→</div>
             <div class="esp2-b rojo"><small>Observaciones</small>${g.no.map((n1) => { const o = n1.texto && n1.texto !== '(sin observación)' ? n1.texto : ''; return `<div class="esp2-o"><b>${nom(n1)}</b>${n1.ocupa ? `<div class="muted">Ocupa el espacio: ${esc(n1.ocupa)}</div>` : ''}<div class="muted">${o ? 'Observación: ' + esc(o) : 'Sin observación'}</div></div>`; }).join('')}</div></div>` : ''}
@@ -948,7 +950,7 @@
           <section class="panel" id="s-cmp"><div class="p-head"><i class="k-ico az">${svg('cmp', 18)}</i><div><h2>${tituloEval}</h2><p>Planograma ideal frente a cumplimiento en la foto auditada.</p></div></div>${cmp}</section>
           ${panelEsp}
           <section class="panel" id="s-ana"><div class="p-head"><i class="k-ico warn">${svg('flag', 18)}</i><div><h2>Análisis de góndolas</h2><p>${n} góndola${n === 1 ? '' : 's'} auditada${n === 1 ? '' : 's'} con los filtros elegidos</p></div></div>
-            <div class="fn-res"><span class="chip res ok">Cumple · ${c}</span><span class="chip res bad">No cumple · ${nc}</span>${sin ? `<span class="chip gry">Sin resultado · ${sin}</span>` : ''}<span class="fn-pct">${pctCumple === null ? '–' : pctCumple + '%'} cumple</span>${marcasR.map((z) => `<span class="fn-m">${esc(z.m)} <em class="${tonoPct(z.pc)}">${z.pc === null ? '–' : z.pc + '%'}</em></span>`).join('')}</div>
+            <div class="fn-res"><span class="chip res ok">Cumple · ${c}</span><span class="chip res bad">No cumple · ${nc}</span>${sin ? `<span class="chip gry">Sin resultado · ${sin}</span>` : ''}<span class="fn-pct">${pctCumple === null ? '–' : pctCumple + '%'} cumple</span>${marcasR.map((z) => `<span class="fn-m">${esc(verM(z.m))} <em class="${tonoPct(z.pc)}">${z.pc === null ? '–' : z.pc + '%'}</em></span>`).join('')}</div>
             <div class="an2">${C.PREGUNTAS.map((q) => {
               const ops = q.opciones.map((o) => { const it = V.filter((v) => critAplica(v.criterios).includes(o.id)); return { o, n: it.length, pdvs: [...new Set(it.map((v) => v.pdv))].sort((u, w) => u.localeCompare(w)) }; });
               const tot = ops.reduce((t, r) => t + r.n, 0); if (!tot) return '';
@@ -968,7 +970,7 @@
     const visitaHtml = (v) => {
       const r = resDe(v), crit = critAplica(v.criterios);
       const resp = C.PREGUNTAS.map((q) => { const o = q.opciones.find((x) => crit.includes(x.id)); return o ? { q, o } : null; }).filter(Boolean);
-      return `<div class="vis"><div class="vis-h"><div><b>${esc(v.marca || '')} · ${esc(v.tipo)}</b><small>${fmtFecha(v.ts)}</small>${repHtml(v)}</div></div>
+      return `<div class="vis"><div class="vis-h"><div><b>${esc(verM(v.marca || ''))} · ${esc(v.tipo)}</b><small>${fmtFecha(v.ts)}</small>${repHtml(v)}</div></div>
         <div class="chips">${resp.map((q) => `<span class="chip ${q.o.tono === 'bad' ? 'red' : q.o.tono === 'warn' ? 'org' : 'grn'}"><b>${esc(q.q.corto)}:</b> ${esc(q.o.texto)}</span>`).join('')}</div>${obsDe(v) ? `<p class="muted" style="margin:8px 0 0"><b>Observación:</b> ${esc(obsDe(v))}</p>` : ''}</div>`;
     };
     const secDet = `<section><h1>Detalle de punto de venta</h1><p class="sub">Resultados, fotos y evidencias de cada visita.</p>
@@ -981,14 +983,14 @@
           <section class="panel"><div class="p-head"><i class="k-ico ok">${svg('cmp', 18)}</i><div><h2>Relevamientos · ${esc(detNombre)}</h2></div></div>
             ${VD.length ? VD.map(visitaHtml).join('') : '<div class="empty">Este punto de venta todavía no tiene relevamientos.</div>'}</section>
           <section class="panel" id="s-gal"><div class="p-head"><i class="k-ico mut">${svg('img', 18)}</i><div><h2>Fotos y evidencias</h2><p>${VD.length} relevamiento${VD.length === 1 ? '' : 's'} · ${detFotos.length} foto${detFotos.length === 1 ? '' : 's'}. Toca uno para verlo en grande junto a su planograma.</p></div></div>
-            <div class="galeria">${VD.length ? VD.map((x) => `<button class="g-item" data-g="${esc(x.id)}">${x.fotos.length > 1 ? `<span class="n-fotos">${x.fotos.length} fotos</span>` : ''}<img src="${esc(x.fotos[0].thumb || x.fotos[0].url)}" loading="lazy" alt=""><div><b>${esc(x.marca || '')} · ${esc(x.tipo)}</b><small class="num">${fmtFecha(x.ts)}${x.fotos.some((p) => p.pendiente) ? ' · por subir' : ''}</small>${repHtml(x)}<div class="tags">${tags(x)}</div></div></button>`).join('') : '<div class="empty">Aún no hay fotos</div>'}</div></section>`;
+            <div class="galeria">${VD.length ? VD.map((x) => `<button class="g-item" data-g="${esc(x.id)}">${x.fotos.length > 1 ? `<span class="n-fotos">${x.fotos.length} fotos</span>` : ''}<img src="${esc(x.fotos[0].thumb || x.fotos[0].url)}" loading="lazy" alt=""><div><b>${esc(verM(x.marca || ''))} · ${esc(x.tipo)}</b><small class="num">${fmtFecha(x.ts)}${x.fotos.some((p) => p.pendiente) ? ' · por subir' : ''}</small>${repHtml(x)}<div class="tags">${tags(x)}</div></div></button>`).join('') : '<div class="empty">Aún no hay fotos</div>'}</div></section>`;
 
     // ── Evidencias: fotos por local, marca y espacio ──
     const filtrosEv = `<div class="filt">${buscador}${multiPdv()}${select('marca', 'Marca', opt('marca'))}${select('tipo', 'Tipo de espacio', C.TIPOS.map((t) => t.nombre))}
               <label class="f-sel"><span>Desde</span><input type="date" data-f="desde" value="${f.desde}"></label><label class="f-sel"><span>Hasta</span><input type="date" data-f="hasta" value="${f.hasta}"></label></div>`;
     const secEv = `<section><h1>Evidencias</h1><p class="sub">Fotos relevadas. Filtrá por local, marca y espacio.</p>${filtrosEv}</section>
           <section class="panel" id="s-gal"><div class="p-head"><i class="k-ico mut">${svg('img', 18)}</i><div><h2>Fotos</h2><p>${V.length} relevamiento${V.length === 1 ? '' : 's'} · ${lista.length} foto${lista.length === 1 ? '' : 's'}. Toca uno para verlo junto a su planograma.</p></div></div>
-            <div class="galeria">${V.length ? V.map((x) => `<button class="g-item" data-g="${esc(x.id)}">${x.fotos.length > 1 ? `<span class="n-fotos">${x.fotos.length} fotos</span>` : ''}<img src="${esc(x.fotos[0].thumb || x.fotos[0].url)}" loading="lazy" alt=""><div><b>${esc(x.pdv)}</b><small>${esc(x.marca || '')} · ${esc(x.tipo)}</small><small class="num">${fmtFecha(x.ts)}${x.fotos.some((p) => p.pendiente) ? ' · por subir' : ''}</small>${repHtml(x)}<div class="tags">${tags(x)}</div></div></button>`).join('') : '<div class="empty">No hay fotos con estos filtros</div>'}</div></section>`;
+            <div class="galeria">${V.length ? V.map((x) => `<button class="g-item" data-g="${esc(x.id)}">${x.fotos.length > 1 ? `<span class="n-fotos">${x.fotos.length} fotos</span>` : ''}<img src="${esc(x.fotos[0].thumb || x.fotos[0].url)}" loading="lazy" alt=""><div><b>${esc(x.pdv)}</b><small>${esc(verM(x.marca || ''))} · ${esc(x.tipo)}</small><small class="num">${fmtFecha(x.ts)}${x.fotos.some((p) => p.pendiente) ? ' · por subir' : ''}</small>${repHtml(x)}<div class="tags">${tags(x)}</div></div></button>`).join('') : '<div class="empty">No hay fotos con estos filtros</div>'}</div></section>`;
 
     // ── Espacios: resultado por tipo de espacio ──
     const espDe = C.TIPOS.map((t) => { const it = V.filter((v) => mismoEsp(v.tipo, t.nombre)); const rc = it.filter((v) => resDe(v)).length;
@@ -997,7 +999,7 @@
             <div class="filt">${buscador}${multiPdv()}${select('marca', 'Marca', opt('marca'))}</div></section>
           <section class="panel"><div class="esp-g">${espDe.map((e) => `<div class="esp ${e.n ? '' : 'vacio'}"><div class="esp-h"><b>${esc(e.t.nombre)}</b><em class="${tonoPct(e.pc)}">${e.pc === null ? '–' : e.pc + '%'}</em></div>
               <small>${e.n} relevamiento${e.n === 1 ? '' : 's'}</small><div class="k-bar"><b class="ok" style="width:${e.pc || 0}%"></b></div>
-              <div class="chips">${e.marcas.length ? e.marcas.map(([m, k]) => `<span class="chip gry">${esc(m)} · ${k}</span>`).join('') : '<span class="mut-t">Sin relevar</span>'}</div>
+              <div class="chips">${e.marcas.length ? e.marcas.map(([m, k]) => `<span class="chip gry">${esc(verM(m))} · ${k}</span>`).join('') : '<span class="mut-t">Sin relevar</span>'}</div>
               ${e.n ? `<button class="btn-o" data-esp="${esc(e.t.nombre)}">Ver evidencias</button>` : ''}</div>`).join('')}</div></section>`;
 
     // ── Colaboraciones: espacios que comparten dos o mas marcas (planograma ideal y relevamientos hechos con esa variante) ──
@@ -1013,7 +1015,7 @@
     const colPc = pct(cnt(colV, 'cumple'), colV.filter((v) => resDe(v)).length);
     const panelCol = (x) => `<section class="panel"><div class="p-head"><i class="k-ico az">${svg('cmp', 18)}</i><div><h2>${esc(x.e)}</h2><p>${x.it.length} relevamiento${x.it.length === 1 ? '' : 's'}${x.pc === null ? '' : ' · ' + x.pc + '% cumple'}${x.g ? ' · ' + [...x.g.tipos].map(esc).join(', ') : ''}</p></div></div>
         ${x.g ? `<div class="col-pl">${x.g.planos.map((p) => `<button type="button" class="col-img" data-colimg="${esc(p.url)}"><img src="${esc(p.url)}" alt="Planograma ideal ${esc(x.e)}" loading="lazy"><small>Planograma ideal</small></button>`).join('')}</div>` : ''}
-        ${x.it.length ? x.it.map((v) => `<div class="pdv-row ir" data-g="${esc(v.id)}"><div class="pdv-n"><b>${esc(v.pdv)}</b><small>${esc(v.marca || '')} · ${esc(v.tipo)} · ${fmtFecha(v.ts)}</small></div><div class="pdv-p ${resDe(v) === 'cumple' ? 'ok' : resDe(v) ? 'bad' : 'mut'}">${resDe(v) ? esc(criterioDe(resDe(v)).texto) : '–'}</div></div>`).join('') : '<div class="empty">Todavía no hay relevamientos de esta colaboración.</div>'}</section>`;
+        ${x.it.length ? x.it.map((v) => `<div class="pdv-row ir" data-g="${esc(v.id)}"><div class="pdv-n"><b>${esc(v.pdv)}</b><small>${esc(verM(v.marca || ''))} · ${esc(v.tipo)} · ${fmtFecha(v.ts)}</small></div><div class="pdv-p ${resDe(v) === 'cumple' ? 'ok' : resDe(v) ? 'bad' : 'mut'}">${resDe(v) ? esc(criterioDe(resDe(v)).texto) : '–'}</div></div>`).join('') : '<div class="empty">Todavía no hay relevamientos de esta colaboración.</div>'}</section>`;
     const secCol = `<section><h1>Colaboraciones</h1><p class="sub">Espacios que comparten dos o más marcas (por ejemplo Bauducco + Fini): planograma ideal y relevamientos hechos con esa colaboración.</p>
             <div class="filt">${buscador}${multiPdv()}${select('marca', 'Marca', opt('marca'))}</div>
             <div class="k-grid k4">${kpi('az', 'cmp', 'Colaboraciones', colGrupos.length)}${kpi('ok', 'foto', 'Relevamientos', colV.length)}${kpi('ok', 'cumple', 'Cumplimiento', colPc === null ? '–' : colPc + '%', colPc === null ? '' : `<div class="k-bar"><b class="ok" style="width:${colPc}%"></b></div>`)}</div></section>
@@ -1134,7 +1136,7 @@
       const ps = propias.filter((x) => esDe(x, s)), g = ps.length || admin.pdv === '*' ? 0 : usaGeneral(s);
       const estado = ps.length ? `${ps.length} foto${ps.length === 1 ? '' : 's'}` : g ? `Sin foto propia: muestra ${g} general${g === 1 ? '' : 'es'}` : 'Sin foto';
       return `<div class="card stack" style="margin-top:12px">
-        <div><h3 style="margin:0">${esc(s.marca)} · ${esc(s.tipo)}${s.n > 1 ? ` (${s.n})` : ''}</h3><p class="muted" style="font-size:13px;margin:2px 0 0">${estado}</p></div>
+        <div><h3 style="margin:0">${esc(verM(s.marca))} · ${esc(s.tipo)}${s.n > 1 ? ` (${s.n})` : ''}</h3><p class="muted" style="font-size:13px;margin:2px 0 0">${estado}</p></div>
         ${ps.length ? `<div class="plano-grid">${ps.map((x) => `<div class="foto"><img src="${esc(x.url)}" alt="" data-ver="${esc(x.url)}" loading="lazy"><button class="x" type="button" data-borrar="${esc(x.id)}" aria-label="Borrar">×</button></div>`).join('')}</div>` : ''}
         ${i >= 0 ? `<label class="btn teal block"><span>Subir foto</span><input type="file" accept="image/*" multiple class="hide" data-subir="${i}"></label>` : ''}
       </div>`;
@@ -1151,7 +1153,7 @@
         ${admin.pdv !== '*' && !espacios.length ? '<p class="muted">Esta sucursal no tiene espacios cargados.</p>' : ''}
         ${grupos.length ? `${espacios.length ? '<h3 style="margin-top:22px">Otras fotos de esta sucursal (no son de sus espacios)</h3>' : ''}${grupos.map((s) => tarjeta(s, -1)).join('')}` : ''}
         <details class="card" style="margin-top:16px"><summary><b>Subir a otra marca o espacio</b></summary><div class="stack" style="margin-top:12px">
-          <label class="field"><span class="label">Marca</span><select class="in" id="marca">${C.MARCAS.map((m) => `<option ${m === admin.marca ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+          <label class="field"><span class="label">Marca</span><select class="in" id="marca">${C.MARCAS.map((m) => `<option value="${esc(m)}" ${m === admin.marca ? 'selected' : ''}>${esc(verM(m))}</option>`).join('')}</select></label>
           <label class="field"><span class="label">Tipo de espacio</span><select class="in" id="tipo">${tiposDeMarca(admin.marca).map((t) => `<option ${t.nombre === admin.tipo ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></label>
           <label class="btn teal block"><span>Subir foto</span><input type="file" accept="image/*" multiple class="hide" id="subirotro"></label>
         </div></details>`}

@@ -23,6 +23,9 @@ window.CONFIG = {
   MARCAS: ['Bauducco', 'Bettanin', 'Fini', 'Kellogg’s', 'M&M’s', 'Nosotras', 'Pedigree', 'Panasonic', 'Broterra',
     'Halls', 'Trident', 'Bubbaloo', 'Whiskas', 'Parmalat', 'Invicta', 'Zumuva', 'Snickers', 'Pequeñín', 'Multimarcas'],
 
+  // Nombre que se muestra en pantalla cuando difiere del que se guarda en los datos (no cambies la lista MARCAS).
+  NOMBRE_MARCA: { 'Trident': 'Trident Pote' },
+
   // Tipos de espacio (despues de la marca). El id va en los datos: no lo cambies una vez que haya registros.
   TIPOS: [
     { id: 'puntera', nombre: 'Puntera', img: 'img/tipos/puntera.png', color: '#0f6e91' },
