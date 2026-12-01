@@ -1102,40 +1102,92 @@
   }
 
   // ═══════════ PLANOGRAMAS ═══════════
-  const admin = { pdv: '*', marca: C.MARCAS[0], tipo: C.TIPOS[0].nombre };
+  // Se elige la sucursal por nombre y se ven solo sus espacios, cada uno con sus fotos (borrar) y un boton para subir.
+  const admin = { q: '', pdv: '', marca: C.MARCAS[0], tipo: C.TIPOS[0].nombre };
+  // Espacios del punto de venta (los manda el servidor), sin repetidos y con los nombres que usa la app.
+  const espaciosAdmin = (nombre) => {
+    const p = state.pdvs.find((x) => x.nombre === nombre), out = new Map();
+    separaMarcas((p && p.esperados) || []).forEach((e) => {
+      const marca = C.MARCAS.find((m) => claveMarca(m) === claveMarca(e.m)) || e.m;
+      const t = tipoDe(e.t), tipo = t ? t.nombre : e.t, k = claveMarca(marca) + '|' + claveTipo(tipo);
+      const prev = out.get(k);
+      out.set(k, { marca, tipo, n: (prev ? prev.n : 0) + (Number(e.n) || 1) });
+    });
+    return [...out.values()];
+  };
   function vistaPlanogramas(pin) {
-    const pdvs = nombresPdv();
-    const etiqueta = (q) => (q === '*' ? 'General (todos los puntos de venta)' : q);
-    const grupos = ['*', ...pdvs].filter((q) => state.planos.some((x) => x.pdv === q));
-    $app.innerHTML = `<div class="wrap">
-      <h1>Planogramas</h1><p class="lead">Imágenes de referencia por marca y tipo de espacio que verá el relevador antes de fotografiar.</p>
-      <div class="card stack" style="margin-top:16px">
-        <label class="field"><span class="label">Punto de venta</span><select class="in" id="pdv"><option value="*" ${admin.pdv === '*' ? 'selected' : ''}>General (todos los puntos de venta)</option>${pdvs.map((q) => `<option ${q === admin.pdv ? 'selected' : ''}>${esc(q)}</option>`).join('')}</select></label>
-        <label class="field"><span class="label">Marca</span><select class="in" id="marca">${C.MARCAS.map((m) => `<option ${m === admin.marca ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
-        <label class="field"><span class="label">Tipo de espacio</span><select class="in" id="tipo">${tiposDeMarca(admin.marca).map((t) => `<option ${t.nombre === admin.tipo ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></label>
-        <label class="btn teal block" for="subir">Agregar imágenes</label><input type="file" id="subir" accept="image/*" multiple class="hide">
-        <p class="muted" style="font-size:13px">Si un punto de venta no tiene planograma propio para esa marca y espacio, se muestra el general.</p>
-        <button class="btn sm" id="refrescar" type="button">Actualizar datos de relevadores y puntos de venta</button>
-        <p class="muted" style="font-size:12px">Los cambios en las planillas se ven en la app en unos 10 minutos. Este botón los aplica ya.</p>
-      </div>
-      ${grupos.map((q) => `<div class="card" style="margin-top:14px"><h3>${esc(etiqueta(q))}</h3>${C.MARCAS.map((m) => {
-        const tipos = C.TIPOS.map((t) => [t, state.planos.filter((x) => x.pdv === q && mismoTipo(x.marca, m) && mismoEsp(x.tipo, t.nombre))]).filter((r) => r[1].length);
-        return tipos.length ? `<div class="label" style="margin-top:14px;color:var(--ink)">${esc(m)}</div>${tipos.map(([t, ps]) => `<div class="label" style="margin-top:8px">${esc(t.nombre)}</div><div class="plano-grid">${ps.map((x) => `<div class="foto"><img src="${esc(x.url)}" alt="" data-ver="${esc(x.url)}"><button class="x" data-borrar="${esc(x.id)}" aria-label="Borrar">×</button></div>`).join('')}</div>`).join('')}` : '';
-      }).join('')}</div>`).join('')}
-    </div>`;
-    const lee = () => { admin.pdv = document.getElementById('pdv').value; admin.marca = document.getElementById('marca').value; admin.tipo = document.getElementById('tipo').value; };
-    document.getElementById('marca').onchange = () => { lee(); const t = tiposDeMarca(admin.marca); if (!t.some((x) => x.nombre === admin.tipo)) admin.tipo = t[0].nombre; vistaPlanogramas(pin); };
-    document.getElementById('subir').onchange = async (e) => {
-      lee();
-      try {
-        for (const file of e.target.files) await S.agregarPlanograma(admin.pdv, admin.marca, admin.tipo, file, pin);
-        state.planos = await S.planogramas(); toast('Planograma guardado'); vistaPlanogramas(pin);
-      } catch (err) { toast(err.message); }
+    const $ = (i) => document.getElementById(i), repintar = () => vistaPlanogramas(pin);
+    const titulo = (q) => (q === '*' ? 'General (solo Biggie)' : q);
+    const lista = ['*', ...nombresPdv()];
+    const coincide = () => lista.filter((q) => !admin.q || claveMarca(titulo(q)).includes(claveMarca(admin.q)));
+    const opciones = () => {
+      const c = coincide();
+      return `<option value="">${c.length ? `Elegir (${c.length})…` : 'No hay sucursales con ese nombre'}</option>${c.map((q) => `<option value="${esc(q)}" ${q === admin.pdv ? 'selected' : ''}>${esc(titulo(q))}</option>`).join('')}`;
     };
-    document.getElementById('refrescar').onclick = async () => { try { await S.limpiarCache(pin); toast('Datos actualizados'); } catch (err) { toast(err.message); } };
+    const propias = state.planos.filter((x) => (admin.pdv === '*' ? x.pdv === '*' : norm(x.pdv) === norm(admin.pdv)));
+    const esDe = (x, s) => mismoTipo(x.marca, s.marca) && mismoEsp(x.tipo, s.tipo);
+    const espacios = admin.pdv && admin.pdv !== '*' ? espaciosAdmin(admin.pdv) : [];
+    const otras = propias.filter((x) => !espacios.some((s) => esDe(x, s)));
+    const grupos = [...new Map(otras.map((x) => { const tipo = (tipoDe(x.tipo) || {}).nombre || x.tipo; return [x.marca + '|' + tipo, { marca: x.marca, tipo, n: 1 }]; })).values()].sort((a, b) => (a.marca + a.tipo).localeCompare(b.marca + b.tipo));
+    const usaGeneral = (s) => (esBiggie(admin.pdv) ? state.planos.filter((x) => x.pdv === '*' && esDe(x, s)).length : 0);
+    const tarjeta = (s, i) => {
+      const ps = propias.filter((x) => esDe(x, s)), g = ps.length || admin.pdv === '*' ? 0 : usaGeneral(s);
+      const estado = ps.length ? `${ps.length} foto${ps.length === 1 ? '' : 's'}` : g ? `Sin foto propia: muestra ${g} general${g === 1 ? '' : 'es'}` : 'Sin foto';
+      return `<div class="card stack" style="margin-top:12px">
+        <div><h3 style="margin:0">${esc(s.marca)} · ${esc(s.tipo)}${s.n > 1 ? ` (${s.n})` : ''}</h3><p class="muted" style="font-size:13px;margin:2px 0 0">${estado}</p></div>
+        ${ps.length ? `<div class="plano-grid">${ps.map((x) => `<div class="foto"><img src="${esc(x.url)}" alt="" data-ver="${esc(x.url)}" loading="lazy"><button class="x" type="button" data-borrar="${esc(x.id)}" aria-label="Borrar">×</button></div>`).join('')}</div>` : ''}
+        ${i >= 0 ? `<label class="btn teal block"><span>Subir foto</span><input type="file" accept="image/*" multiple class="hide" data-subir="${i}"></label>` : ''}
+      </div>`;
+    };
+    $app.innerHTML = `<div class="wrap">
+      <h1>Planogramas</h1><p class="lead">Elige una sucursal para ver sus espacios y borrar o subir las fotos de referencia.</p>
+      <div class="card stack" style="margin-top:16px">
+        <label class="field"><span class="label">Buscar sucursal por nombre</span><input class="in" type="search" id="fq" placeholder="Ej.: ahorrazo, real, ñemby…" value="${esc(admin.q)}" autocomplete="off"></label>
+        <label class="field"><span class="label">Sucursal</span><select class="in" id="fpdv">${opciones()}</select></label>
+        <button class="btn sm" id="refrescar" type="button">Actualizar datos de relevadores y puntos de venta</button>
+      </div>
+      ${!admin.pdv ? '' : `<h2 style="margin-top:22px">${esc(titulo(admin.pdv))}</h2>
+        ${espacios.map((s, i) => tarjeta(s, i)).join('')}
+        ${admin.pdv !== '*' && !espacios.length ? '<p class="muted">Esta sucursal no tiene espacios cargados.</p>' : ''}
+        ${grupos.length ? `${espacios.length ? '<h3 style="margin-top:22px">Otras fotos de esta sucursal (no son de sus espacios)</h3>' : ''}${grupos.map((s) => tarjeta(s, -1)).join('')}` : ''}
+        <details class="card" style="margin-top:16px"><summary><b>Subir a otra marca o espacio</b></summary><div class="stack" style="margin-top:12px">
+          <label class="field"><span class="label">Marca</span><select class="in" id="marca">${C.MARCAS.map((m) => `<option ${m === admin.marca ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></label>
+          <label class="field"><span class="label">Tipo de espacio</span><select class="in" id="tipo">${tiposDeMarca(admin.marca).map((t) => `<option ${t.nombre === admin.tipo ? 'selected' : ''}>${esc(t.nombre)}</option>`).join('')}</select></label>
+          <label class="btn teal block"><span>Subir foto</span><input type="file" accept="image/*" multiple class="hide" id="subirotro"></label>
+        </div></details>`}
+    </div>`;
+    $('fq').oninput = (e) => {
+      admin.q = e.target.value;
+      const c = coincide();
+      if (admin.q && c.length === 1 && admin.pdv !== c[0]) { admin.pdv = c[0]; repintar(); const i = $('fq'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); return; }
+      $('fpdv').innerHTML = opciones();
+    };
+    $('fpdv').onchange = (e) => { admin.pdv = e.target.value; repintar(); };
+    $('refrescar').onclick = async () => {
+      try { await S.limpiarCache(pin); state.pdvs = await S.puntosDeVenta(pin); state.planos = await S.planogramas(); toast('Datos actualizados'); repintar(); } catch (err) { toast(err.message); }
+    };
+    if (!admin.pdv) return;
+    const subir = async (input, marca, tipo) => {
+      const files = [...input.files]; input.value = '';
+      if (!files.length) return;
+      const rotulo = input.parentElement.querySelector('span'); let n = 0, falla = '';
+      for (const file of files) {
+        rotulo.textContent = `Subiendo ${n + 1} de ${files.length}…`;
+        try { await S.agregarPlanograma(admin.pdv, marca, tipo, file, pin); n++; } catch (err) { falla = err.message; break; }
+      }
+      try { state.planos = await S.planogramas(); } catch (err) { falla = falla || err.message; }
+      toast(falla || `${n} foto${n === 1 ? '' : 's'} guardada${n === 1 ? '' : 's'}`);
+      repintar();
+    };
+    $app.querySelectorAll('[data-subir]').forEach((i) => i.onchange = () => { const s = espacios[+i.dataset.subir]; subir(i, s.marca, s.tipo); });
+    $('marca').onchange = (e) => { admin.marca = e.target.value; };
+    $('tipo').onchange = (e) => { admin.tipo = e.target.value; };
+    $('subirotro').onchange = (e) => subir(e.target, admin.marca, admin.tipo);
     $app.querySelectorAll('[data-borrar]').forEach((b) => b.onclick = async () => {
-      if (!confirm('¿Borrar esta imagen del planograma?')) return;
-      try { await S.borrarPlanograma(b.dataset.borrar, pin); state.planos = await S.planogramas(); vistaPlanogramas(pin); } catch (err) { toast(err.message); }
+      if (!confirm(`¿Borrar esta foto de ${titulo(admin.pdv)}? Va a la papelera de Drive.`)) return;
+      b.disabled = true;
+      try { await S.borrarPlanograma(b.dataset.borrar, pin); state.planos = await S.planogramas(); toast('Foto borrada'); } catch (err) { toast(err.message); }
+      repintar();
     });
     $app.querySelectorAll('[data-ver]').forEach((i) => i.onclick = () => lightbox([{ url: i.dataset.ver }]));
   }

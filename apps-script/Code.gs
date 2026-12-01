@@ -209,7 +209,13 @@ function doPost(e) {
     if (bloqueado_()) return json_({ ok: false, error: 'Demasiados intentos. Espera unos minutos.' });
 
     // Tablero del cliente: acepta la clave del tablero o la de administracion.
-    if (b.action === 'pdvs') return chequeo_(tableroOk_(b.pin)) ? json_({ ok: true, pdvs: filas_('Puntos de venta').filter(function (x) { return activo_(x[3]); }).map(pdvObj_) }) : json_({ ok: false, error: 'Clave incorrecta' });
+    if (b.action === 'pdvs') {   // incluye los espacios de cada punto de venta: admin muestra solo esos al cargar planogramas
+      if (!chequeo_(tableroOk_(b.pin))) return json_({ ok: false, error: 'Clave incorrecta' });
+      const base = esperados_(), nuevo = aplicarNuevoRelevamiento_(Object.assign({}, base));
+      return json_({ ok: true, pdvs: filas_('Puntos de venta').filter(function (x) { return activo_(x[3]); }).map(function (x) {
+        const o = pdvObj_(x), k = clavePdv_(o.nombre); o.esperados = (nuevo[k] && nuevo[k].length ? nuevo[k] : base[k]) || []; return o;
+      }) });
+    }
     if (b.action === 'pin' && b.ambito !== 'admin') return chequeo_(tableroOk_(b.pin)) ? json_({ ok: true }) : json_({ ok: false, error: 'Clave incorrecta' });
     if (b.action === 'fotos') return chequeo_(tableroOk_(b.pin)) ? json_({ ok: true, fotos: listarFotos_().fotos, notas: listarFotos_().notas }) : json_({ ok: false, error: 'Clave incorrecta' });
 
