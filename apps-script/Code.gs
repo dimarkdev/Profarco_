@@ -107,10 +107,50 @@ function esperados_() {
 // Lo ya relevado por punto de venta, para que la app ordene los pendientes arriba y marque los completos: { clavePdv: [{ m: marca, t: espacio, n: relevamientos }] }.
 // Un relevamiento son las fotos de la misma marca y espacio del mismo relevador tomadas con menos de 5 segundos de diferencia (normalmente 2 fotos).
 // "Adicional: Puntera" cuenta como "Puntera".
+// Nuevo relevamiento pedido: en estos puntos de venta se pintan SOLO estos espacios [marca, espacio, cantidad] (la planilla no se toca),
+// y los relevamientos anteriores a "desde" no cuentan como hechos (siguen en el registro y en el tablero).
+// Para volver a usar la planilla en un punto de venta, quitalo de esta lista.
+const NUEVO_RELEVAMIENTO = {
+  desde: '2026-12-01T09:52:00-03:00',
+  espacios: {
+    'REAL VILLA MORRA': [],   // ya se relevo todo: no se pinta ningun espacio
+    'REAL ACCESO SUR': [['Bettanin', 'Exhibidor', 2], ['M&M’s', 'Puntera de caja', 6], ['M&M’s', 'Pestaña de caja', 1], ['M&M’s', 'Puntera', 1]],
+    'REAL FERNANDO DE LA MORA': [['Zumuva', 'Exhibidor', 1], ['Kellogg’s', 'Isla', 1], ['Pedigree', 'Exhibidor', 1], ['Bettanin', 'Exhibidor', 2], ['Nosotras', 'Exhibidor', 1],
+      ['Invicta', 'Exhibidor', 1], ['Fini', 'Isla', 1], ['M&M’s', 'Pórtico', 1], ['Multimarcas', 'Puntera de caja', 4], ['M&M’s', 'Puntera', 1]],
+    'REAL ÑEMBY 2': [['Kellogg’s', 'Puntera', 1], ['Nosotras', 'Puntera', 1], ['Bettanin', 'Exhibidor', 1], ['Pequeñín', 'Exhibidor', 1], ['Pedigree', 'Exhibidor', 1]],
+    'SALEMMA MULTIPLAZA': [['Bettanin', 'Exhibidor', 1]],
+    'SALEMMA SHOPPING SANLO': [['Panasonic', 'Pestaña de caja', 3]],
+    'AHORRAZO SAN LORENZO': [['Fini', 'Pestaña', 2], ['Parmalat', 'Lateral', 1]],
+  },
+};
+function aplicarNuevoRelevamiento_(esp) {
+  Object.keys(NUEVO_RELEVAMIENTO.espacios).forEach(function (pdv) {
+    esp[clavePdv_(pdv)] = NUEVO_RELEVAMIENTO.espacios[pdv].map(function (x) { return { m: x[0], t: x[1], n: x[2] }; });
+  });
+  return esp;
+}
+function relevarDesde_(clave) {
+  return Object.keys(NUEVO_RELEVAMIENTO.espacios).filter(function (p) { return NUEVO_RELEVAMIENTO.espacios[p].length; }).map(clavePdv_).indexOf(clave) >= 0 ? Date.parse(NUEVO_RELEVAMIENTO.desde) : 0;
+}
+// Puntos de venta donde se pintan todos los espacios de la planilla, pero SOLO estos quedan pendientes de relevar [marca, espacio].
+// El resto se muestra como ya hecho en la app (no crea registros ni fotos).
+const SOLO_PENDIENTES = {
+  'SUPERMAS ÑEMBY': [['Parmalat', 'Espacio fiambrería'], ['Parmalat', 'Enmarcado'], ['Parmalat', 'Ploteado heladera']],
+};
+function aplicarSoloPendientes_(esp, rel) {
+  Object.keys(SOLO_PENDIENTES).forEach(function (pdv) {
+    const k = clavePdv_(pdv), pend = SOLO_PENDIENTES[pdv].map(function (x) { return clavePdv_(x[0]) + '|' + clavePdv_(x[1]); });
+    (esp[k] || []).forEach(function (e) {
+      if (pend.indexOf(clavePdv_(e.m) + '|' + clavePdv_(e.t)) < 0) (rel[k] = rel[k] || []).push({ m: e.m, t: e.t, n: e.n });
+    });
+  });
+  return rel;
+}
 function relevadosPorPdv_() {
   try {
     const grupos = {};
     listarFotos_().fotos.forEach(function (f) {
+      if ((Number(f.ts) || 0) < relevarDesde_(clavePdv_(f.pdv))) return;
       const tipo = String(f.tipo || '').replace(/^adicional:\s*/i, '');
       const k = [clavePdv_(f.pdv), f.marca, tipo, f.relevador].join('\u0001');
       (grupos[k] = grupos[k] || { p: clavePdv_(f.pdv), m: String(f.marca || ''), t: tipo, ts: [] }).ts.push(Number(f.ts) || 0);
@@ -158,8 +198,8 @@ function doPost(e) {
       const ci = digitos_(b.ci);
       const r = filas_('Relevadores').filter(function (x) { return digitos_(x[0]) === ci && activo_(x[2]); })[0];
       if (!r || !ci) return json_({ ok: false, error: 'CI no registrado' });
-      const esp = esperados_();
-      const rel = relevadosPorPdv_();
+      const esp = aplicarNuevoRelevamiento_(esperados_());
+      const rel = aplicarSoloPendientes_(esp, relevadosPorPdv_());
       const pdvs = filas_('Puntos de venta').filter(function (x) { return activo_(x[3]) && asignado_(x[4], ci); }).map(function (x) { const o = pdvObj_(x); if (esp[clavePdv_(o.nombre)]) o.esperados = esp[clavePdv_(o.nombre)]; o.relevados = rel[clavePdv_(o.nombre)] || []; return o; });
       return json_({ ok: true, nombre: String(r[1]).trim(), pdvs: pdvs });
     }
