@@ -199,7 +199,8 @@
     const t = tipoDe(tipo).nombre;
     const cand = state.planos.filter((q) => mismoTipo(q.marca, marca) && mismoEsp(q.tipo, t));
     const exactos = cand.filter((q) => q.pdv === pdv);
-    return exactos.length ? exactos : cand.filter((q) => q.pdv === '*');
+    // Las imagenes "General" son de Biggie: supermercados y mayoristas muestran solo sus planogramas propios (o ninguno).
+    return exactos.length || !esBiggie(pdv) ? exactos : cand.filter((q) => q.pdv === '*');
   };
   // Variantes de un planograma segun el nombre del archivo: Cadena_Tipo_Marca[-Marca2][_detalle].ext
   //   "Fini" -> "Solo Fini" · "Bauducco-Fini" -> "Bauducco + Fini" · "Fini_12_ganchos" -> "Fini · 12 ganchos"
