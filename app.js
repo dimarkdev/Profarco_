@@ -1007,11 +1007,13 @@
 
     // ── Espacios: resultado por tipo de espacio ──
     const espDe = C.TIPOS.map((t) => { const it = V.filter((v) => mismoEsp(v.tipo, t.nombre)); const rc = it.filter((v) => resDe(v)).length;
-      return { t, n: it.length, pc: pct(cnt(it, 'cumple'), rc), marcas: C.MARCAS.map((m) => [m, it.filter((v) => v.marca === m).length]).filter((q) => q[1]) }; });
-    const secEsp = `<section><h1>Espacios</h1><p class="sub">Cumplimiento por tipo de espacio y marcas relevadas en cada uno.</p>
+      return { t, n: it.length, c: cnt(it, 'cumple'), rc, pc: pct(cnt(it, 'cumple'), rc), marcas: C.MARCAS.map((m) => [m, it.filter((v) => v.marca === m).length]).filter((q) => q[1]) }; });
+    const secEsp = `<section><h1>Espacios</h1><p class="sub">Cumplimiento por tipo de espacio y marcas relevadas en cada uno. El porcentaje indica qué parte de las góndolas relevadas cumple (todas sus respuestas favorables).</p>
             <div class="filt">${buscador}${multiPdv()}${select('marca', 'Marca', opt('marca'))}</div></section>
-          <section class="panel"><div class="esp-g">${espDe.map((e) => `<div class="esp ${e.n ? '' : 'vacio'}"><div class="esp-h"><b>${esc(e.t.nombre)}</b><em class="${tonoPct(e.pc)}">${e.pc === null ? '–' : e.pc + '%'}</em></div>
-              <small>${e.n} relevamiento${e.n === 1 ? '' : 's'}</small><div class="k-bar"><b class="ok" style="width:${e.pc || 0}%"></b></div>
+          <section class="panel"><div class="esp-g">${espDe.map((e) => `<div class="esp ${e.n ? '' : 'vacio'}"><div class="esp-h"><b>${esc(e.t.nombre)}</b><em class="${(e.pc === null ? 'mut' : 'ok')}">${e.pc === null ? '–' : e.pc + '%'}</em></div>
+              <small>${e.n} relevamiento${e.n === 1 ? '' : 's'}</small>
+              <div class="esp-bar" role="img" aria-label="${e.pc === null ? 'Sin resultados' : e.pc + '% cumple'}"><i class="${(e.pc === null ? 'mut' : 'ok')}" style="width:${e.pc || 0}%"></i></div>
+              <div class="esp-leg">${e.pc === null ? '<span>Sin resultados todavía</span>' : `<span><b class="${(e.pc === null ? 'mut' : 'ok')}">${e.pc}%</b> cumple</span><span>${e.c} de ${e.rc} góndolas</span>`}</div>
               <div class="chips">${e.marcas.length ? e.marcas.map(([m, k]) => `<span class="chip gry">${esc(verM(m))} · ${k}</span>`).join('') : '<span class="mut-t">Sin relevar</span>'}</div>
               ${e.n ? `<button class="btn-o" data-esp="${esc(e.t.nombre)}">Ver evidencias</button>` : ''}</div>`).join('')}</div></section>`;
 
