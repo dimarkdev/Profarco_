@@ -776,3 +776,5 @@ button.k-link:focus-visible { outline: 2px solid #3cb3a8; outline-offset: 2px; }
 .tile.esp.pend b::before { background: #e8a317; }
 .tile .falta-b { order: 3; padding: 4px 11px; border-radius: 999px; background: #e8a317; color: #fff; font-size: 12px; font-weight: 800; letter-spacing: .2px; }
 .leyenda .pto.amar { background: #e8a317; }
+
+.f-limpiar { align-self: flex-end; height: 34px; white-space: nowrap; }

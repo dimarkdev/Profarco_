@@ -756,7 +756,10 @@
     return orden;
     };
     const repHtml = (v) => v.rep ? `<span class="rep" title="Mismo punto de venta, marca y espacio relevado más de una vez seguida">Relevamiento ${v.rep.i} de ${v.rep.n} · mismo espacio</span>` : '';
+    // Con planograma de referencia (el que se compara con la foto): sin filtros, esos relevamientos van primero y los que no tienen, al final; con filtros se respeta lo elegido.
+    const conRef = (v) => { const t = tipoDe(v.tipo); return !!(t && planosDe(v.pdv, v.marca, t.id).length); };
     const V = agrupar(lista);
+    if (!hayFiltros(vista)) { const cr = new Map(V.map((v) => [v, conRef(v)])); V.sort((p, q) => (cr.get(q) ? 1 : 0) - (cr.get(p) ? 1 : 0)); }   // orden estable: dentro de cada grupo sigue lo mas nuevo arriba
 
     const INCID = C.CRITERIOS.filter((x) => !x.derivado && (x.tono === 'bad' || x.tono === 'warn')).map((x) => x.id);   // respuestas que cuentan como hallazgo
     // Solo hay dos resultados: Cumple / No cumple (un 'parcial' de registros viejos cuenta como No cumple).
@@ -831,11 +834,10 @@
     const marcasR = C.MARCAS.map((m) => { const it = V.filter((x) => x.marca === m); return { m, n: it.length, pc: pct(cnt(it, 'cumple'), it.filter((x) => resDe(x)).length) }; }).filter((z) => z.n).sort((a, b) => b.n - a.n);
 
     // ── Evaluación: planograma vs foto auditada ──
-    // Al abrir (sin elegir una foto) se muestra primero una góndola ideal: todo favorable y con planograma de referencia; si no hay, una que cumple, y si no, la primera.
+    // Al abrir (sin elegir una foto) se muestra primero una góndola ideal: de Biggie, todo favorable y con planograma de referencia; si no hay, otra cadena igual, luego una que cumple con planograma, y si no, la primera.
     const todoFav = (v) => !C.PREGUNTAS.some((q) => { const o = q.opciones.find((x) => critAplica(v.criterios).includes(x.id)); return o && o.tono !== 'ok'; });
-    const conRef = (v) => { const t = tipoDe(v.tipo); return !!(t && planosDe(v.pdv, v.marca, t.id).length); };
     const elegida = V.findIndex((v) => v.fotos.some((x) => x.id === state.sel));
-    const idx = elegida >= 0 ? elegida : Math.max(0, [(v) => resDe(v) === 'cumple' && todoFav(v) && conRef(v), (v) => resDe(v) === 'cumple' && conRef(v), (v) => conRef(v)].reduce((r, fn) => (r >= 0 ? r : V.findIndex(fn)), -1));
+    const idx = elegida >= 0 ? elegida : Math.max(0, [(v) => esBiggie(v.pdv) && resDe(v) === 'cumple' && todoFav(v) && conRef(v), (v) => resDe(v) === 'cumple' && todoFav(v) && conRef(v), (v) => resDe(v) === 'cumple' && conRef(v), (v) => conRef(v)].reduce((r, fn) => (r >= 0 ? r : V.findIndex(fn)), -1));
     const sel = V[idx] || null;
     let cmp = '<div class="empty">Aún no hay fotos para comparar con estos filtros.</div>', tituloEval = 'Evaluación de góndola';
     const carData = {};
@@ -884,7 +886,7 @@
           <div class="fm-a"><button type="button" data-fm="vis">Seleccionar todo</button><button type="button" data-fm="no">Quitar todo</button></div>
           <div class="fm-l">${opt('pdv').map((v) => { const n = norm(v + ' ' + (cadenaDe[v] || '') + ' ' + (ciudadDe[v] || '')); return `<label class="fm-o" data-n="${esc(n)}" ${w.every((x) => n.includes(x)) ? '' : 'hidden'}><input type="checkbox" data-pv="${esc(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${esc(v)}</span></label>`; }).join('')}</div></div></details></div>`;
     };
-    const buscador = `<label class="f-sel f-q"><span>Buscar</span><input type="search" id="bq" placeholder="Punto de venta, cadena, marca, espacio, fecha…" value="${esc(f.q)}" autocomplete="off"></label>`;
+    const buscador = `<label class="f-sel f-q"><span>Buscar</span><input type="search" id="bq" placeholder="Punto de venta, cadena, marca, espacio, fecha…" value="${esc(f.q)}" autocomplete="off"></label>${hayFiltros(vista) ? '<button type="button" class="btn-o f-limpiar" data-limpiar title="Quitar los filtros de esta pestaña">Quitar filtros</button>' : ''}`;
     const filtros = `<div class="filt">${buscador}${multiPdv()}${select('marca', 'Marca', opt('marca'))}${select('tipo', 'Tipo de espacio', C.TIPOS.map((t) => t.nombre))}
               <label class="f-sel"><span>Respuesta</span><select data-f="criterio"><option value="">Todas</option>${C.CRITERIOS.filter((cr) => !cr.derivado).map((cr) => `<option value="${cr.id}" ${f.criterio === cr.id ? 'selected' : ''}>${esc(cr.etiqueta || cr.texto)}</option>`).join('')}</select></label>
               <label class="f-sel"><span>Desde</span><input type="date" data-f="desde" value="${f.desde}"></label><label class="f-sel"><span>Hasta</span><input type="date" data-f="hasta" value="${f.hasta}"></label></div>`;
@@ -930,6 +932,7 @@
           ${secNotas}${cadSel ? drawerCadena(cadSel) : ''}`;
 
     // ── Espacios no encontrados y adicionales: por punto de venta y marca, "no se encontró el contemplado" junto a "sí se encontró este otro" ──
+    const LIM_FAV = 6;
     const notasEsp = notas.filter((x) => /^(No encontrado|Adicional):/.test(x.tipo || '') && (!f.tipo || String(x.tipo).replace(/^[^:]+:\s*/, '') === f.tipo));
     const gruposEsp = {};
     // Relevamientos donde la marca no se encontró en el espacio (respuesta "No, no se encontró"): también cuentan, en cualquier cadena (Biggie incluida).
@@ -938,15 +941,22 @@
       const oc = qOcupa && qOcupa.opciones.find((o) => (v.criterios || []).includes(o.id));
       notasEsp.push({ pdv: v.pdv, marca: v.marca, ts: v.ts, tipo: 'No encontrado: ' + v.tipo, texto: obsDe(v), ocupa: oc ? oc.texto : '' });
     });
-    notasEsp.forEach((x) => { const kk = [x.pdv, x.marca || '', diaISO(x.ts)].join('|'); (gruposEsp[kk] = gruposEsp[kk] || { pdv: x.pdv, marca: x.marca || '', ts: x.ts, no: [], ad: [] })[/^No encontrado:/.test(x.tipo) ? 'no' : 'ad'].push(x); });
-    const listaEsp = Object.values(gruposEsp).sort((a, b) => b.ts - a.ts);
+    const nuevoG = (x) => ({ pdv: x.pdv, marca: x.marca || '', ts: x.ts, no: [], ad: [], fv: [], ix: Infinity });
+    notasEsp.forEach((x) => { const kk = [x.pdv, x.marca || '', diaISO(x.ts)].join('|'); (gruposEsp[kk] = gruposEsp[kk] || nuevoG(x))[/^No encontrado:/.test(x.tipo) ? 'no' : 'ad'].push(x); });
+    // Primero los favorables (marca encontrada en su espacio, todo bien; ya vienen con los de planograma adelante) y despues los no encontrados.
+    // Sin filtros se muestran los primeros ${LIM_FAV}; con filtros, todos los que coinciden.
+    const favs2 = V.filter((v) => resDe(v) === 'cumple' && (v.criterios || []).includes('presente_si') && todoFav(v));
+    const verFav = hayFiltros(vista) ? favs2 : favs2.slice(0, LIM_FAV);
+    verFav.forEach((v) => { const kk = [v.pdv, v.marca || '', diaISO(v.ts)].join('|'), g = (gruposEsp[kk] = gruposEsp[kk] || nuevoG(v)); g.fv.push({ tipo: v.tipo, ref: conRef(v) }); g.ix = Math.min(g.ix, V.indexOf(v)); });
+    const listaEsp = Object.values(gruposEsp).sort((a, b) => (b.fv.length > 0) - (a.fv.length > 0) || a.ix - b.ix || (b.ad.length > 0) - (a.ad.length > 0) || b.ts - a.ts);
     const nom = (x) => esc(String(x.tipo || '').replace(/^[^:]+:\s*/, ''));
-    const panelEsp = `<section class="panel" id="s-noenc"><div class="p-head"><i class="k-ico warn">${svg('warn', 18)}</i><div><h2>Espacios no encontrados y adicionales</h2><p>A la izquierda, los espacios acordados que no se encontraron en el local; a la derecha, sus observaciones. Abajo, los espacios que sí se encontraron en su lugar.</p></div></div>
+    const panelEsp = `<section class="panel" id="s-noenc"><div class="p-head"><i class="k-ico warn">${svg('warn', 18)}</i><div><h2>Espacios encontrados y no encontrados</h2><p>Primero los espacios favorables, encontrados en su lugar. Después, los acordados que no se encontraron en el local (a la izquierda) con sus observaciones (a la derecha).${hayFiltros(vista) ? '' : ` Sin filtros se muestran ${LIM_FAV} favorables; filtrá para ver el resto.`}</p></div></div>
       ${listaEsp.length ? listaEsp.map((g) => `<div class="vis"><div class="vis-h"><div><b>${esc(g.pdv)} · ${esc(verM(g.marca))}</b><small>${fmtFecha(g.ts)}</small></div></div>
+        ${g.fv.length ? `<div class="esp2 una"><div class="esp2-b verde"><small>Espacios favorables encontrados en su lugar (${g.fv.length})</small>${g.fv.map((q) => `<div class="esp2-o"><span class="chip res ok">Sí se encontró</span> <b>${esc(q.tipo)}</b><div class="muted">Cumple: todas las respuestas fueron favorables · ${q.ref ? 'con planograma de referencia' : 'sin planograma cargado'}</div></div>`).join('')}</div></div>` : ''}
         ${g.no.length ? `<div class="esp2"><div class="esp2-b rojo"><small>Espacios no encontrados (${g.no.length})</small>${g.no.map((n1) => `<div class="esp2-t"><span class="chip res bad">No se encontró</span> <b>${nom(n1)}</b></div>`).join('')}</div>
             <div class="esp2-f" aria-hidden="true">→</div>
             <div class="esp2-b rojo"><small>Observaciones</small>${g.no.map((n1) => { const o = n1.texto && n1.texto !== '(sin observación)' ? n1.texto : ''; return `<div class="esp2-o"><b>${nom(n1)}</b>${n1.ocupa ? `<div class="muted">Ocupa el espacio: ${esc(n1.ocupa)}</div>` : ''}<div class="muted">${o ? 'Observación: ' + esc(o) : 'Sin observación'}</div></div>`; }).join('')}</div></div>` : ''}
-        ${g.ad.length ? `<div class="esp2 una"><div class="esp2-b verde"><small>Espacios encontrados en su lugar (${g.ad.length})</small>${g.ad.map((a1) => `<div class="esp2-o"><span class="chip res ok">Sí se encontró</span> <b>${nom(a1)}</b><div class="muted">${a1.texto && a1.texto !== '(sin motivo indicado)' ? 'Justificación: ' + esc(a1.texto) : 'Sin justificación'}</div></div>`).join('')}</div></div>` : ''}</div>`).join('') : '<div class="empty">No hay espacios no encontrados ni adicionales con estos filtros.</div>'}</section>`;
+        ${g.ad.length ? `<div class="esp2 una"><div class="esp2-b verde"><small>Espacios encontrados en su lugar (${g.ad.length})</small>${g.ad.map((a1) => `<div class="esp2-o"><span class="chip res ok">Sí se encontró</span> <b>${nom(a1)}</b><div class="muted">${a1.texto && a1.texto !== '(sin motivo indicado)' ? 'Justificación: ' + esc(a1.texto) : 'Sin justificación'}</div></div>`).join('')}</div></div>` : ''}</div>`).join('') : '<div class="empty">No hay espacios con estos filtros.</div>'}</section>`;
 
     // ── Evaluación: análisis de góndolas + comparativa planograma vs foto ──
     const secEval = `<section><h1>Evaluación</h1><p class="sub">Análisis de góndolas y comparativa del planograma ideal con lo auditado.</p>${filtros}</section>
@@ -1047,6 +1057,7 @@
         pintarTablero(); });
     });
     if (!window.__cierraMulti) { window.__cierraMulti = true; document.addEventListener('click', (e) => { const d = document.querySelector('.f-multi details[open]'); if (d && !d.parentElement.contains(e.target)) d.open = false; }); }
+    $app.querySelectorAll('[data-limpiar]').forEach((b) => b.onclick = () => { delete state.tabs[vista]; pintarTablero(); });
     $app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
       f.periodo = b.dataset.p;
       f.desde = b.dataset.p === 'hoy' ? hoy : b.dataset.p === 'mes' ? hoy.slice(0, 8) + '01' : '';
