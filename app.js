@@ -190,7 +190,8 @@
     criterios: new Set(),
     obs: '',                               // comentario opcional cuando la marca no se encontro en el espacio
     filtroPdv: '',
-    tab: { desde: '', hasta: '', pdvs: [], marca: '', relevador: '', tipo: '', criterio: '', q: '' },
+    tabs: {},                              // filtros del tablero: uno por pestaña (resumen, eval, esp, col, ev, det); cada pestaña tiene los suyos
+    periodo: '',
     datos: null,
   };
   // Drive no admite "/" en nombres de carpeta: el receptor guarda "Bandeja - lateral".
@@ -690,12 +691,15 @@
   // Al recargar la pagina, el navegador conserva en el historial en que seccion estaba: se vuelve a ella (Resumen, Evaluacion, Detalle de punto de venta...).
   function restaurarSeccion() {
     const t = history.state && history.state.tablero;
-    if (t && !state.restaurado) { state.restaurado = true; hist.n = hist.max = t.n || 0; state.vista = t.vista; state.det = t.det; state.tab.tipo = t.tipo; }
+    if (t && !state.restaurado) { state.restaurado = true; hist.n = hist.max = t.n || 0; state.vista = t.vista; state.det = t.det; filtrosDe('ev').tipo = t.tipo; }
   }
 
+  // Filtros de cada pestaña del tablero: son independientes; la pestaña con algo filtrado muestra un punto en la barra lateral.
+  const filtrosDe = (v) => state.tabs[v] || (state.tabs[v] = { desde: '', hasta: '', pdvs: [], marca: '', relevador: '', tipo: '', criterio: '', q: '', periodo: '', pdvQ: '' });
+  const hayFiltros = (v) => { const t = state.tabs[v]; return !!t && !!(String(t.q || '').trim() || t.pdvs.length || t.marca || t.relevador || t.tipo || t.criterio || t.desde || t.hasta); };
   // Historial del tablero: cada cambio de pestaña se guarda para poder volver y avanzar (flechas y boton atras del navegador).
   const hist = { n: 0, max: 0 };
-  const instantanea = () => ({ n: hist.n, vista: state.vista || 'resumen', det: state.det || '', tipo: state.tab.tipo || '' });
+  const instantanea = () => ({ n: hist.n, vista: state.vista || 'resumen', det: state.det || '', tipo: filtrosDe('ev').tipo || '' });
   function navegar(cambio) {
     if (!history.state || history.state.tablero === undefined) history.replaceState({ tablero: instantanea() }, '');
     cambio();
@@ -706,13 +710,13 @@
   window.addEventListener('popstate', (e) => {
     const t = e.state && e.state.tablero;
     if (!t || document.body.dataset.page !== 'tablero') return;
-    hist.n = t.n; state.vista = t.vista; state.det = t.det; state.tab.tipo = t.tipo;
+    hist.n = t.n; state.vista = t.vista; state.det = t.det; filtrosDe('ev').tipo = t.tipo;
     pintarTablero(); window.scrollTo(0, 0);
   });
 
   function pintarTablero() {
     document.body.classList.add('dash');
-    const f = state.tab, todas = state.datos || [];
+    const vista = state.vista || 'resumen', f = filtrosDe(vista), todas = state.datos || [];
     const hoy = diaISO(Date.now());
     const opt = (k) => [...new Set(todas.map((x) => x[k]).filter(Boolean))].sort();
     // Buscador de texto libre: cada palabra debe aparecer en el punto de venta, cadena, marca, espacio, fecha o respuestas.
@@ -729,7 +733,6 @@
       (!f.marca || x.marca === f.marca) && (!f.relevador || x.relevador === f.relevador) && (!f.tipo || x.tipo === f.tipo) &&
       (!f.criterio || (x.criterios || []).includes(f.criterio))).sort((a, b) => b.ts - a.ts);
     const lista = base.filter((x) => !f.pdvs.length || f.pdvs.includes(x.pdv));
-    const vista = state.vista || 'resumen';
 
     const agrupar = (arr) => {
     const visitas = [];
@@ -869,15 +872,15 @@
     }
 
     const select = (k, label, vals) => `<label class="f-sel"><span>${label}</span><select data-f="${k}"><option value="">Todos</option>${vals.map((v) => `<option value="${esc(v)}" ${f[k] === v ? 'selected' : ''}>${esc(k === 'marca' ? verM(v) : v)}</option>`).join('')}</select></label>`;
-    const per = (id, txt) => `<button class="seg-b ${state.periodo === id ? 'on' : ''}" data-p="${id}">${txt}</button>`;
-    const nav = (id, ic, txt) => `<button class="nav-b ${vista === id ? 'on' : ''}" data-v="${id}">${svg(ic, 19)}<span>${txt}</span></button>`;
+    const per = (id, txt) => `<button class="seg-b ${f.periodo === id ? 'on' : ''}" data-p="${id}">${txt}</button>`;
+    const nav = (id, ic, txt) => `<button class="nav-b ${vista === id ? 'on' : ''}" data-v="${id}">${svg(ic, 19)}<span>${txt}</span>${hayFiltros(id) ? '<i class="f-dot" title="Esta pestaña tiene filtros aplicados"></i>' : ''}</button>`;
     // Punto de venta: lista con casillas. Se escribe para filtrar la lista (por nombre, cadena o ciudad) y se tildan los que se quieren ver.
     const multiPdv = () => {
-      const sel = f.pdvs, w = norm(state.pdvQ || '').split(/\s+/).filter(Boolean);
+      const sel = f.pdvs, w = norm(f.pdvQ || '').split(/\s+/).filter(Boolean);
       const resumen = !sel.length ? 'Todos' : sel.length === 1 ? sel[0] : `${sel.length} seleccionados`;
       const ciudadDe = {}; state.pdvs.forEach((p) => { ciudadDe[p.nombre] = p.ciudad || ''; });
       return `<div class="f-multi"><span>Punto de venta</span><details ${state.pdvAbierto ? 'open' : ''}><summary>${esc(resumen)}</summary>
-        <div class="fm-p"><input type="search" class="fm-q" placeholder="Escribí: biggie, real, luque…" value="${esc(state.pdvQ || '')}" autocomplete="off">
+        <div class="fm-p"><input type="search" class="fm-q" placeholder="Escribí: biggie, real, luque…" value="${esc(f.pdvQ || '')}" autocomplete="off">
           <div class="fm-a"><button type="button" data-fm="vis">Seleccionar todo</button><button type="button" data-fm="no">Quitar todo</button></div>
           <div class="fm-l">${opt('pdv').map((v) => { const n = norm(v + ' ' + (cadenaDe[v] || '') + ' ' + (ciudadDe[v] || '')); return `<label class="fm-o" data-n="${esc(n)}" ${w.every((x) => n.includes(x)) ? '' : 'hidden'}><input type="checkbox" data-pv="${esc(v)}" ${sel.includes(v) ? 'checked' : ''}><span>${esc(v)}</span></label>`; }).join('')}</div></div></details></div>`;
     };
@@ -1031,11 +1034,11 @@
 </div></header>
         <div class="content">${vista === 'eval' ? secEval : vista === 'esp' ? secEsp : vista === 'col' ? secCol : vista === 'ev' ? secEv : vista === 'det' ? secDet : secResumen}</div></div></div>`;
 
-    $app.querySelectorAll('[data-f]').forEach((el) => el.onchange = () => { f[el.dataset.f] = el.value; if (el.dataset.f === 'desde' || el.dataset.f === 'hasta') state.periodo = ''; pintarTablero(); });
+    $app.querySelectorAll('[data-f]').forEach((el) => el.onchange = () => { f[el.dataset.f] = el.value; if (el.dataset.f === 'desde' || el.dataset.f === 'hasta') f.periodo = ''; pintarTablero(); });
     $app.querySelectorAll('.f-multi').forEach((box) => {
       const det = box.querySelector('details'), qi = box.querySelector('.fm-q'), lista = box.querySelector('.fm-l');
       det.addEventListener('toggle', () => { state.pdvAbierto = det.open; });
-      qi.oninput = () => { state.pdvQ = qi.value; const w = norm(qi.value).split(/\s+/).filter(Boolean); lista.querySelectorAll('.fm-o').forEach((r) => { r.hidden = !w.every((x) => r.dataset.n.includes(x)); }); };
+      qi.oninput = () => { f.pdvQ = qi.value; const w = norm(qi.value).split(/\s+/).filter(Boolean); lista.querySelectorAll('.fm-o').forEach((r) => { r.hidden = !w.every((x) => r.dataset.n.includes(x)); }); };
       lista.onchange = (e) => { const c = e.target.closest('[data-pv]'); if (!c) return; const v = c.dataset.pv, top = lista.scrollTop;
         f.pdvs = c.checked ? [...new Set([...f.pdvs, v])] : f.pdvs.filter((x) => x !== v);
         pintarTablero(); const l2 = $app.querySelector('.fm-l'); if (l2) l2.scrollTop = top; };
@@ -1045,7 +1048,7 @@
     });
     if (!window.__cierraMulti) { window.__cierraMulti = true; document.addEventListener('click', (e) => { const d = document.querySelector('.f-multi details[open]'); if (d && !d.parentElement.contains(e.target)) d.open = false; }); }
     $app.querySelectorAll('[data-p]').forEach((b) => b.onclick = () => {
-      state.periodo = b.dataset.p;
+      f.periodo = b.dataset.p;
       f.desde = b.dataset.p === 'hoy' ? hoy : b.dataset.p === 'mes' ? hoy.slice(0, 8) + '01' : '';
       f.hasta = b.dataset.p === 'hoy' ? hoy : '';
       pintarTablero();
@@ -1059,7 +1062,7 @@
     document.getElementById('h-adel').onclick = () => history.forward();
     $app.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => { if ((state.vista || 'resumen') !== b.dataset.v) navegar(() => { state.vista = b.dataset.v; }); });
     $app.querySelectorAll('[data-det]').forEach((b) => b.onclick = () => navegar(() => { state.det = b.dataset.det; state.vista = 'det'; state.cadena = ''; }));
-    $app.querySelectorAll('[data-esp]').forEach((b) => b.onclick = () => navegar(() => { f.tipo = b.dataset.esp; state.vista = 'ev'; }));
+    $app.querySelectorAll('[data-esp]').forEach((b) => b.onclick = () => navegar(() => { filtrosDe('ev').tipo = b.dataset.esp; state.vista = 'ev'; }));
     const ds = document.getElementById('detsel'); if (ds) ds.onchange = () => { state.det = ds.value; pintarTablero(); };
     $app.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => {
       const x = agrupar(todas).find((v) => v.fotos.some((p) => p.id === b.dataset.g)); if (!x) return;
