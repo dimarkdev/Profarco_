@@ -38,6 +38,8 @@ window.CONFIG = {
     { id: 'ambientacion', nombre: 'Ambientación', color: '#3cc47f' },   // sin ícono propio: usa el genérico
     { id: 'ganchera', nombre: 'Ganchera', img: 'img/tipos/ganchera.png', color: '#3b82e6' },
     { id: 'pedestal', nombre: 'Pedestal', img: 'img/tipos/pedestal.png', color: '#3cc47f' },
+    { id: 'espacio_fiambreria', nombre: 'Espacio fiambrería', color: '#2a9d8f' },   // sin ícono propio
+    { id: 'ploteado_heladera', nombre: 'Ploteado heladera', color: '#0f6e91' },   // sin ícono propio
   ],
 
   // Tipos de espacio que tiene cada marca (por id): son los unicos que se ofrecen al relevar esa marca y al cargar sus planogramas.
@@ -54,7 +56,7 @@ window.CONFIG = {
     'M&M’s': ['puntera', 'puntera_caja', 'pestana_caja', 'isla', 'portico'],
     'Nosotras': ['puntera', 'exhibidor', 'isla'],
     'Panasonic': ['puntera_caja', 'pestana_caja', 'exhibidor'],
-    'Parmalat': ['pestana', 'bandeja_lateral'],
+    'Parmalat': ['pestana', 'bandeja_lateral', 'enmarcado', 'espacio_fiambreria', 'ploteado_heladera'],
     'Pedigree': ['puntera', 'pestana', 'exhibidor', 'isla'],
     'Snickers': ['pestana'],
     'Trident': ['puntera_caja', 'exhibidor'],
