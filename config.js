@@ -108,6 +108,84 @@ window.CONFIG.CRITERIOS = [
 //   'estricto'  : cumple solo si todas las respuestas son favorables (el criterio anterior). Para volver atrás, cambiá esta palabra.
 window.CONFIG.CRITERIO_CUMPLIMIENTO = 'presencia';
 
+// Colaboraciones: locales Biggie (de los 107 oficiales) donde hay un espacio acordado de cada colaboracion. El tablero muestra 'relevados de acordados'.
+// Salen de la planilla 'Espacios por punto de venta' y fueron cruzados con las listas de acuerdos y con 'Puntos de venta'. 'tipo' es el espacio acordado.
+window.CONFIG.COLABORACIONES_ACORDADAS = [
+  { clave: 'bauduccofini', tipo: 'Exhibidor', pdvs: [
+    "BIGGIE S.A. (M.R.ALONSO - EXPO)",
+    "BIGGIE S.A. SANTA TERESA",
+    "BIGGIE S.A. SUC. AREGUA CENTRO",
+    "BIGGIE S.A. SUC. CAPIATA THOMPSON",
+    "BIGGIE S.A. SUC. CAPIATA YATAITY",
+    "BIGGIE S.A. SUC. LEGION CIVIL EXTRANJERA",
+    "BIGGIE S.A. SUC. LILLO BRIZUELA",
+    "BIGGIE S.A. SUC. LIMPIO 4 VIENTOS",
+    "BIGGIE S.A. SUC. LIMPIO COLECTORA",
+    "BIGGIE S.A. SUC. LUQUE MARAMBURE",
+    "BIGGIE S.A. SUC. LUQUE SANTO DOMINGO",
+    "BIGGIE S.A. SUC. LUQUE YKUA KARANDAY",
+    "BIGGIE S.A. SUC. MARIANO ROQUE ALONSO AEROPUERTO",
+    "BIGGIE S.A. SUC. SAN ANTONIO CADETE BOQUERON",
+    "BIGGIE S.A. SUC. SAN LORENZO GOICOCHEA",
+    "BIGGIE S.A. SUC. VILLETA CENTRO",
+    "BIGGIE S.A. SUC. ÑEMBY LA LOMITA",
+    "BIGGIE S.A. SUC. ÑEMBY PASO DE PATRIA",
+    "BIGGIE S.A. SUC. ÑEMBY SANTA ROSA"
+  ] },
+  { clave: 'halls', tipo: 'Exhibidor', pdvs: [
+    "BIGGIE S.A PRIMER PRESIDENTE",
+    "BIGGIE S.A SUC TEODORO S MONGELOS",
+    "BIGGIE S.A. (ACCESO SUR) PUNTO FARMA",
+    "BIGGIE S.A. (BARTOLOME Y FERNANDO DE LA MORA)",
+    "BIGGIE S.A. (BRUNO GUGGIARI SAN RAFAEL)",
+    "BIGGIE S.A. (CAPIATA SAN MIGUEL) (CICLOVIA)",
+    "BIGGIE S.A. (CAPIATA SANTA CATALINA)",
+    "BIGGIE S.A. (CARRETERA DE LOPEZ )",
+    "BIGGIE S.A. (CHILE Y PIRIBEBUY)",
+    "BIGGIE S.A. (INGAVI IPS)",
+    "BIGGIE S.A. (LUIS ALBERTO DEL PARANA)",
+    "BIGGIE S.A. (LUQUE PRIMAVERA)",
+    "BIGGIE S.A. (PERON CERRO LAMBARE )",
+    "BIGGIE S.A. (PERON Y FELIX BOGADO)",
+    "BIGGIE S.A. (SAN LORENZO CAPILLA DEL MONTE)",
+    "BIGGIE S.A. (TRANSCHACO)",
+    "BIGGIE S.A. (TRASCHACO SEMIDEI)",
+    "BIGGIE S.A. (ÑEMBY ACCESO SUR CAÑADITA )",
+    "BIGGIE S.A. - SUC. CABALLERIA",
+    "BIGGIE S.A. COLON",
+    "BIGGIE S.A. LA VICTORIA",
+    "BIGGIE S.A. SANTA TERESA",
+    "BIGGIE S.A. SUC. CAPIATA POSTA YBYCUA",
+    "BIGGIE S.A. SUC. DEL YACHT",
+    "BIGGIE S.A. SUC. LILLO VILLAMORRA",
+    "BIGGIE S.A. SUC. MOLAS LOPEZ LOMAS",
+    "BIGGIE S.A. SUC. SEIFERHELD",
+    "BIGGIE S.A. SUC. VIA FERREA",
+    "BIGGIE S.A. TERMINAL",
+    "BIGGIE S.A. VENEZUELA"
+  ] },
+  { clave: 'pedigreewhiskas', tipo: 'Pestaña', pdvs: [
+    "BIGGIE S.A. (LIMPIO SAN ROQUE)",
+    "BIGGIE S.A. (TRANSCHACO)",
+    "BIGGIE S.A. MARIANO ROQUE ALONSO PUENTE REMANSO",
+    "BIGGIE S.A. SUC. AREGUA CENTRO",
+    "BIGGIE S.A. SUC. CAPIATA THOMPSON",
+    "BIGGIE S.A. SUC. LAMBARE CACIQUE MUNICIPALIDAD",
+    "BIGGIE S.A. SUC. LIMPIO 4 VIENTOS",
+    "BIGGIE S.A. SUC. LIMPIO COLECTORA",
+    "BIGGIE S.A. SUC. LIMPIO PUMA",
+    "BIGGIE S.A. SUC. LUQUE SANTO DOMINGO",
+    "BIGGIE S.A. SUC. LUQUE YKUA KARANDAY",
+    "BIGGIE S.A. SUC. MARIANO ROQUE ALONSO AEROPUERTO",
+    "BIGGIE S.A. SUC. SAN LORENZO GOICOCHEA",
+    "BIGGIE S.A. SUC. SAN LORENZO VIRGEN DEL ROSARIO",
+    "BIGGIE S.A. SUC. ÑEMBY LA LOMITA",
+    "BIGGIE S.A. SUC. ÑEMBY PASO DE PATRIA",
+    "BIGGIE S.A. SUC. ÑEMBY SAN CARLOS",
+    "BIGGIE S.A. SUC. ÑEMBY SANTA ROSA"
+  ] },
+];
+
 // Regla de cumplimiento a partir de las respuestas (ids elegidos). Cambiala aqui si el criterio cambia.
 //   Cumple:    marca presente, abastecimiento completo, totalmente visible y mueble en buen estado.
 //   No cumple: todo lo demas (solo hay dos resultados).

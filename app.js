@@ -1028,15 +1028,24 @@
     const colV = V.filter((v) => colDe(v));
     const colGrupos = [...new Set([...colPlanos.keys(), ...colV.map(colDe)])].sort((a, b) => a.localeCompare(b)).map((e) => {
       const it = colV.filter((v) => colDe(v) === e);
-      return { e, it, pc: pct(cnt(it, 'cumple'), it.filter((v) => resDe(v)).length), g: colPlanos.get(e) };
+      // Locales acordados (Biggie oficiales, C.COLABORACIONES_ACORDADAS) de esta colaboracion y cuantos ya tienen su espacio relevado.
+      const cfg = (C.COLABORACIONES_ACORDADAS || []).find((a) => claveMarca(e).includes(a.clave));
+      const acord = cfg ? cfg.pdvs.filter((n) => pdvsVista.some((q) => claveMarca(q) === claveMarca(n))) : [];
+      const delLocal = (n) => it.filter((v) => claveMarca(v.pdv) === claveMarca(n) && claveTipo(v.tipo) === claveTipo(cfg.tipo)).sort((a, b) => b.ts - a.ts);
+      const hechos = cfg ? acord.filter((n) => delLocal(n).length) : [];
+      // Encontrado: en el relevamiento mas reciente del local el espacio acordado estaba en su lugar.
+      const enc = hechos.filter((n) => (delLocal(n)[0].criterios || []).includes('presente_si'));
+      return { e, it, pc: pct(cnt(it, 'cumple'), it.filter((v) => resDe(v)).length), g: colPlanos.get(e), ac: cfg ? acord.length : null, ho: hechos.length, en: enc.length };
     });
+    const colAc = colGrupos.reduce((t, x) => t + (x.ac || 0), 0), colHo = colGrupos.reduce((t, x) => t + (x.ho || 0), 0), colEn = colGrupos.reduce((t, x) => t + (x.en || 0), 0);
     const colPc = pct(cnt(colV, 'cumple'), colV.filter((v) => resDe(v)).length);
-    const panelCol = (x) => `<section class="panel"><div class="p-head"><i class="k-ico az">${svg('cmp', 18)}</i><div><h2>${esc(x.e)}</h2><p>${x.it.length} relevamiento${x.it.length === 1 ? '' : 's'}${x.pc === null ? '' : ' · ' + x.pc + '% cumple'}${x.g ? ' · ' + [...x.g.tipos].map(esc).join(', ') : ''}</p></div></div>
+    const panelCol = (x) => `<section class="panel"><div class="p-head"><i class="k-ico az">${svg('cmp', 18)}</i><div><h2>${esc(x.e)}</h2><p>${x.ac === null ? '' : x.ho + ' de ' + x.ac + ' locales visitados, ' + x.en + ' con el espacio acordado presente · '}${x.it.length} relevamiento${x.it.length === 1 ? '' : 's'}${x.pc === null ? '' : ' · ' + x.pc + '% cumple'}${x.g ? ' · ' + [...x.g.tipos].map(esc).join(', ') : ''}</p></div></div>
         ${x.g ? `<div class="col-pl">${x.g.planos.map((p) => `<button type="button" class="col-img" data-colimg="${esc(p.url)}"><img src="${esc(p.url)}" alt="Planograma ideal ${esc(x.e)}" loading="lazy"><small>Planograma ideal</small></button>`).join('')}</div>` : ''}
-        ${x.it.length ? x.it.map((v) => `<div class="pdv-row ir" data-g="${esc(v.id)}"><div class="pdv-n"><b>${esc(v.pdv)}</b><small>${esc(verM(v.marca || ''))} · ${esc(v.tipo)} · ${fmtFecha(v.ts)}</small></div><div class="pdv-p ${resDe(v) === 'cumple' ? 'ok' : resDe(v) ? 'bad' : 'mut'}">${resDe(v) ? esc(criterioDe(resDe(v)).texto) : '–'}</div></div>`).join('') : '<div class="empty">Todavía no hay relevamientos de esta colaboración.</div>'}</section>`;
+        ${x.it.length ? (() => { const fl = x.it.filter((v) => !state.colRes || resDe(v) === state.colRes); return `<details class="col-det" ${state.colRes && fl.length ? 'open' : ''}><summary>${state.colRes ? `Ver los ${fl.length} que ${state.colRes === 'cumple' ? 'cumplen' : 'no cumplen'} (de ${x.it.length})` : `Ver los ${x.it.length} relevamiento${x.it.length === 1 ? '' : 's'}`}</summary>` + (fl.length ? fl : []).map((v) => `<div class="pdv-row ir" data-g="${esc(v.id)}"><div class="pdv-n"><b>${esc(v.pdv)}</b><small>${esc(verM(v.marca || ''))} · ${esc(v.tipo)} · ${fmtFecha(v.ts)}</small></div><div class="pdv-p ${resDe(v) === 'cumple' ? 'ok' : resDe(v) ? 'bad' : 'mut'}">${resDe(v) ? esc(criterioDe(resDe(v)).texto) : '–'}</div></div>`).join('') + (fl.length ? '' : '<div class="empty">Ninguno con ese resultado.</div>') + '</details>'; })() : '<div class="empty">Todavía no hay relevamientos de esta colaboración.</div>'}</section>`;
     const secCol = `<section><h1>Colaboraciones</h1><p class="sub">Espacios que comparten dos o más marcas (por ejemplo Bauducco + Fini): planograma ideal y relevamientos hechos con esa colaboración.</p>
             <div class="filt">${buscador}${multiPdv()}${select('marca', 'Marca', opt('marca'))}</div>
-            <div class="k-grid k4">${kpi('az', 'cmp', 'Colaboraciones', colGrupos.length)}${kpi('ok', 'foto', 'Relevamientos', colV.length)}${kpi('ok', 'cumple', 'Cumplimiento', colPc === null ? '–' : colPc + '%', colPc === null ? '' : `<div class="k-bar"><b class="ok" style="width:${colPc}%"></b></div>`)}</div></section>
+            <div class="seg sm" style="margin:2px 0 12px">${[['', 'Todos', colV.length], ['cumple', 'Cumple', cnt(colV, 'cumple')], ['no_cumple', 'No cumple', cnt(colV, 'no_cumple')]].map(([v, t, n]) => `<button class="seg-b ${(state.colRes || '') === v ? 'on' : ''}" data-colres="${v}">${t} · ${n}</button>`).join('')}</div>
+            <div class="k-grid ${colAc ? 'k5' : 'k4'}">${kpi('az', 'cmp', 'Colaboraciones', colGrupos.length)}${kpi('ok', 'foto', 'Relevamientos', colV.length)}${colAc ? kpi('az', 'pin', 'Locales visitados', `${colHo} <small>de ${colAc}</small>`, `<div class="k-bar"><b class="ok" style="width:${pct(colHo, colAc)}%"></b></div>`) : ''}${colAc ? kpi('ok', 'cumple', 'Espacio acordado presente', `${colEn} <small>de ${colAc}</small>`, `<div class="k-bar"><b class="ok" style="width:${pct(colEn, colAc)}%"></b></div>`) : ''}${kpi('ok', 'cumple', 'Cumplimiento', colPc === null ? '–' : colPc + '%', colPc === null ? '' : `<div class="k-bar"><b class="ok" style="width:${colPc}%"></b></div>`)}</div></section>
           ${colGrupos.length ? colGrupos.map(panelCol).join('') : '<section class="panel"><div class="empty">Todavía no hay planogramas de colaboración cargados.</div></section>'}`;
 
     $app.innerHTML = `<div class="dash-app">
@@ -1085,6 +1094,7 @@
       const refs = tipoDe(x.tipo) ? planosDe(x.pdv, x.marca, tipoDe(x.tipo).id) : [];
       lightbox([...(refs[0] ? [{ url: refs[0].url, caption: 'Planograma ideal', fijo: true }] : []), ...x.fotos.map((p, i) => ({ url: p.url, caption: `Foto auditada${x.fotos.length > 1 ? ` ${i + 1} de ${x.fotos.length}` : ''} · ${fmtFecha(p.ts)}`, tags: i === 0 ? tags(x) : '' }))], '', true);
     });
+    $app.querySelectorAll('[data-colres]').forEach((b) => b.onclick = () => { state.colRes = b.dataset.colres; pintarTablero(); });
     $app.querySelectorAll('[data-colimg]').forEach((b) => b.onclick = () => lightbox([{ url: b.dataset.colimg, fijo: true }]));
     // Tocar una imagen de la comparativa abre el visor con todas las del mismo lado (flechas en pantalla y del teclado).
     $app.querySelectorAll('[data-z]').forEach((im) => im.onclick = () => {
