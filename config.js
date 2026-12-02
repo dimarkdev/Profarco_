@@ -103,6 +103,11 @@ window.CONFIG.CRITERIOS = [
   ...window.CONFIG.PREGUNTAS.flatMap((q) => q.opciones.map((o) => ({ id: o.id, texto: o.texto, etiqueta: q.corto + ': ' + o.texto, grupo: q.id, tono: o.tono }))),
 ];
 
+// Criterio con que el TABLERO cuenta "cumple":
+//   'presencia': cumple si el espacio acordado se encontró en su lugar; no cumple si no se encontró (los demás hallazgos igual se muestran).
+//   'estricto'  : cumple solo si todas las respuestas son favorables (el criterio anterior). Para volver atrás, cambiá esta palabra.
+window.CONFIG.CRITERIO_CUMPLIMIENTO = 'presencia';
+
 // Regla de cumplimiento a partir de las respuestas (ids elegidos). Cambiala aqui si el criterio cambia.
 //   Cumple:    marca presente, abastecimiento completo, totalmente visible y mueble en buen estado.
 //   No cumple: todo lo demas (solo hay dos resultados).

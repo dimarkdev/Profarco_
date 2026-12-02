@@ -763,7 +763,10 @@
 
     const INCID = C.CRITERIOS.filter((x) => !x.derivado && (x.tono === 'bad' || x.tono === 'warn')).map((x) => x.id);   // respuestas que cuentan como hallazgo
     // Solo hay dos resultados: Cumple / No cumple (un 'parcial' de registros viejos cuenta como No cumple).
-    const resDe = (x) => { const r = ['cumple', 'no_cumple', 'parcial'].find((id) => (x.criterios || []).includes(id)); return r === 'parcial' ? 'no_cumple' : r || null; };
+    // Resultado de una góndola en el tablero. Criterio "presencia" (C.CRITERIO_CUMPLIMIENTO): cumple si el espacio acordado se encontró (presente_si) y no cumple si no se encontró (presente_no),
+    // aunque haya otros hallazgos (abastecimiento, visibilidad, mueble), que se siguen mostrando como hallazgos. Con 'estricto' vale lo guardado (todo favorable). Los datos guardados no cambian.
+    const resGuardado = (x) => { const r = ['cumple', 'no_cumple', 'parcial'].find((id) => (x.criterios || []).includes(id)); return r === 'parcial' ? 'no_cumple' : r || null; };
+    const resDe = (x) => { const r = resGuardado(x); if (!r || C.CRITERIO_CUMPLIMIENTO !== 'presencia') return r; const cr = x.criterios || []; return cr.includes('presente_no') ? 'no_cumple' : cr.includes('presente_si') ? 'cumple' : r; };
     const cnt = (arr, id) => arr.filter((x) => resDe(x) === id).length;
     const tiene = (arr, id) => arr.filter((x) => (x.criterios || []).includes(id)).length;
     const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
@@ -923,7 +926,7 @@
               ${kpi('ok', 'pin', 'Puntos de venta relevados', `${relevados} <small>de ${pdvsVista.length}</small>`, `<div class="k-bar"><b class="ok" style="width:${pctRuta || 0}%"></b></div>`, 'det')}
               ${kpi('az', 'foto', 'Espacios relevados', n, '', 'esp')}
               ${kpi('warn', 'cumple', 'Cumplimiento', pctCumple === null ? '–' : pctCumple + '%', `<div class="k-bar"><b class="ok" style="width:${pctCumple || 0}%"></b></div>`, 'eval')}
-            </div><div class="k-nota">Avance: ${pctRuta === null ? '–' : pctRuta + '%'} de los puntos de venta ya relevados (${relevados} de ${pdvsVista.length}). Cumplimiento: ${conRes ? `${c} de ${conRes} góndolas auditadas cumplen` : 'aún no hay góndolas auditadas'}; los puntos de venta sin relevar no entran en este porcentaje.${notasAdic.length ? ` Espacios encontrados fuera de lo contemplado en los acuerdos: ${notasAdic.length}.` : ''}</div></section>
+            </div><div class="k-nota">Avance: ${pctRuta === null ? '–' : pctRuta + '%'} de los puntos de venta ya relevados (${relevados} de ${pdvsVista.length}). Cumplimiento: ${conRes ? `${c} de ${conRes} góndolas auditadas cumplen${C.CRITERIO_CUMPLIMIENTO === 'presencia' ? ' (el espacio acordado se encontró en su lugar)' : ''}` : 'aún no hay góndolas auditadas'}; los puntos de venta sin relevar no entran en este porcentaje.${notasAdic.length ? ` Espacios encontrados fuera de lo contemplado en los acuerdos: ${notasAdic.length}.` : ''}</div></section>
           <section class="panel" id="s-mar"><div class="p-head"><i class="k-ico warn">${svg('foto', 18)}</i><div><h2>Marcas con más relevamientos</h2><p>Cantidad de góndolas relevadas por marca en el período.</p></div></div>
             ${marcasR.length ? marcasR.map((z) => `<div class="mr-row"><span>${esc(verM(z.m))}</span><div class="mr-t"><i style="width:${(z.n / marcasR[0].n) * 100}%"></i></div><b>${z.n}</b></div>`).join('') : '<div class="empty">Sin relevamientos</div>'}</section>
           <section class="panel" id="s-cad"><div class="p-head"><i class="k-ico az">${svg('grid', 18)}</i><div><h2>Estado por cadena</h2><p>Avance de relevamiento de cada cadena. Toca "Ver puntos de venta" para abrir su detalle.</p></div></div>
@@ -1008,7 +1011,7 @@
     // ── Espacios: resultado por tipo de espacio ──
     const espDe = C.TIPOS.map((t) => { const it = V.filter((v) => mismoEsp(v.tipo, t.nombre)); const rc = it.filter((v) => resDe(v)).length;
       return { t, n: it.length, c: cnt(it, 'cumple'), rc, pc: pct(cnt(it, 'cumple'), rc), marcas: C.MARCAS.map((m) => [m, it.filter((v) => v.marca === m).length]).filter((q) => q[1]) }; });
-    const secEsp = `<section><h1>Espacios</h1><p class="sub">Cumplimiento por tipo de espacio y marcas relevadas en cada uno. El porcentaje indica qué parte de las góndolas relevadas cumple (todas sus respuestas favorables).</p>
+    const secEsp = `<section><h1>Espacios</h1><p class="sub">Cumplimiento por tipo de espacio y marcas relevadas en cada uno. El porcentaje indica qué parte de las góndolas relevadas cumple ${C.CRITERIO_CUMPLIMIENTO === 'presencia' ? '(el espacio acordado se encontró en su lugar)' : '(todas sus respuestas favorables)'}.</p>
             <div class="filt">${buscador}${multiPdv()}${select('marca', 'Marca', opt('marca'))}</div></section>
           <section class="panel"><div class="esp-g">${espDe.map((e) => `<div class="esp ${e.n ? '' : 'vacio'}"><div class="esp-h"><b>${esc(e.t.nombre)}</b><em class="${(e.pc === null ? 'mut' : 'ok')}">${e.pc === null ? '–' : e.pc + '%'}</em></div>
               <small>${e.n} relevamiento${e.n === 1 ? '' : 's'}</small>
