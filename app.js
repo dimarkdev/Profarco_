@@ -920,6 +920,44 @@
     };
 
     // ── Resumen: indicadores y estado por punto de venta (con filtro) ──
+    // ── Espacios acordados por cadena (planilla "Espacios por punto de venta"): por cadena → local → espacio, con cuáles cumplen y cuáles no. Por cada espacio acordado se toman sus relevamientos más recientes (tantos como la cantidad pedida). ──
+    const VtsEa = [...V].sort((x, y) => y.ts - x.ts);
+    const eaCads = new Map();
+    pdvsVista.forEach((nombre) => {
+      const pp = state.pdvs.find((x) => x.nombre === nombre);
+      if (!pp || !(pp.esperados || []).length) return;
+      const items = pp.esperados.map((e) => {
+        const n = Number(e.n) || 1, ms = String(e.m).split(/\s*[\/,]\s*/).filter(Boolean).map(claveMarca), tk = claveTipo(e.t);
+        const its = VtsEa.filter((v) => v.pdv === nombre && claveTipo(v.tipo) === tk && ms.includes(claveMarca(v.marca))).slice(0, n);
+        const ok = its.filter((v) => resDe(v) === 'cumple').length, no = its.filter((v) => resDe(v) && resDe(v) !== 'cumple').length;
+        return { m: String(e.m).trim(), t: String(e.t).trim(), tot: n, ok, no, fa: n - ok - no };
+      });
+      const L = { nombre, items, tot: 0, ok: 0, no: 0, fa: 0 };
+      items.forEach((i) => { L.tot += i.tot; L.ok += i.ok; L.no += i.no; L.fa += i.fa; });
+      L.est = L.no ? 'no_cumple' : L.ok ? 'cumple' : 'sin';   // un local "no cumple" si alguno de sus espacios acordados no se encontró
+      const k = pp.cadena || 'Sin cadena';
+      if (!eaCads.has(k)) eaCads.set(k, { nombre: k, locs: [], tot: 0, ok: 0, no: 0, fa: 0 });
+      const ca = eaCads.get(k); ca.locs.push(L); ca.tot += L.tot; ca.ok += L.ok; ca.no += L.no; ca.fa += L.fa;
+    });
+    const eaRes = state.eaRes || '';
+    const eaLista = [...eaCads.values()].sort((a, b) => b.tot - a.tot || a.nombre.localeCompare(b.nombre));
+    const eaLocs = eaLista.flatMap((c) => c.locs);
+    const eaTot = eaLista.reduce((t, c) => t + c.tot, 0), eaOk = eaLista.reduce((t, c) => t + c.ok, 0), eaNo = eaLista.reduce((t, c) => t + c.no, 0), eaFa = eaLista.reduce((t, c) => t + c.fa, 0);
+    const eaLeg = (x) => `<span class="ec-l"><b class="ok">${x.ok}</b> cumplen</span><span class="ec-l"><b class="bad">${x.no}</b> no cumplen</span><span class="ec-l mut"><b>${x.fa}</b> sin relevar</span>`;
+    const eaBar = (x) => `<div class="ec-bar"><i class="ok" style="width:${(x.ok / x.tot) * 100}%"></i><i class="bad" style="width:${(x.no / x.tot) * 100}%"></i></div>`;
+    const eaEstado = (i) => {
+      const txt = i.tot === 1 ? (i.no ? 'No cumple' : i.ok ? 'Cumple' : 'Sin relevar') : [i.ok ? i.ok + ' cumple' : '', i.no ? i.no + ' no cumple' : '', i.fa ? i.fa + ' sin relevar' : ''].filter(Boolean).join(' · ');
+      return `<span class="ea-tag ${i.no ? 'bad' : i.ok ? 'ok' : 'mut'}">${txt}</span>`;
+    };
+    const eaLocal = (L) => `<details class="ec ec2"><summary><span class="ec-n"><b>${esc(L.nombre)}</b><small>${L.tot} espacio${L.tot === 1 ? '' : 's'} acordado${L.tot === 1 ? '' : 's'}</small></span>${eaBar(L)}<span class="ec-r">${eaLeg(L)}</span></summary>
+        ${[...L.items].sort((a, b) => (b.no > 0) - (a.no > 0) || a.m.localeCompare(b.m)).map((i) => `<div class="ec-t"><span class="ec-n"><b>${esc(verM(i.m))} · ${esc(i.t)}</b><small>${i.tot} acordado${i.tot === 1 ? '' : 's'}</small></span><span></span><span class="ec-r">${eaEstado(i)}</span></div>`).join('')}</details>`;
+    const eaBtn = (v, t, n) => `<button class="seg-b ${eaRes === v ? 'on' : ''}" data-eares="${v}">${t} · ${n}</button>`;
+    const panelEa = eaTot ? `<section class="panel" id="s-ea"><div class="p-head"><i class="k-ico ok">${svg('cumple', 18)}</i><div><h2>Espacios acordados por cadena</h2><p>Abrí una cadena para ver sus locales y un local para ver sus espacios.</p></div></div>
+            <div class="ea-head"><div class="ea-big"><b>${eaOk}</b> de ${eaTot}<span>espacios acordados encontrados</span></div><div class="ea-bar"><div class="ec-bar"><i class="ok" style="width:${(eaOk / eaTot) * 100}%"></i><i class="bad" style="width:${(eaNo / eaTot) * 100}%"></i></div><small><b class="ok">${pct(eaOk, eaTot)}%</b> encontrados · <b class="bad">${eaNo}</b> no encontrados · <b>${eaFa}</b> sin relevar</small></div></div>
+            <div class="seg sm" style="margin:2px 0 12px">${eaBtn('', 'Todos', eaLocs.length + ' locales')}${eaBtn('cumple', 'Cumple', eaLocs.filter((l) => l.est === 'cumple').length + ' locales')}${eaBtn('no_cumple', 'No cumple', eaLocs.filter((l) => l.est === 'no_cumple').length + ' locales')}</div>
+            ${eaLista.filter((c) => !eaRes || c.locs.some((l) => l.est === eaRes)).map((c) => { const ls = c.locs.filter((l) => !eaRes || l.est === eaRes).sort((a, b) => b.no - a.no || a.nombre.localeCompare(b.nombre));
+              return `<details class="ec" ${eaRes ? 'open' : ''}><summary><span class="ec-n"><b>${esc(c.nombre)}</b><small>${c.tot} espacios acordados · ${eaRes ? ls.length + ' local' + (ls.length === 1 ? '' : 'es') + ' ' + (eaRes === 'cumple' ? 'que cumplen' : 'que no cumplen') : c.locs.length + ' local' + (c.locs.length === 1 ? '' : 'es')}</small></span>${eaBar(c)}<span class="ec-r">${eaLeg(c)}</span></summary>${ls.map(eaLocal).join('')}</details>`; }).join('') || '<div class="empty">Ninguna cadena con ese resultado.</div>'}</section>` : '';
+
     const secResumen = `<section><h1>Resumen</h1><p class="sub">Avance del relevamiento y resultados del período.</p><div class="filt">${buscador}</div>
             <div class="k-grid k4">
               ${kpi('az', 'pin', 'Total de puntos de venta', pdvsVista.length, '', 'det')}
@@ -932,7 +970,7 @@
           <section class="panel" id="s-cad"><div class="p-head"><i class="k-ico az">${svg('grid', 18)}</i><div><h2>Estado por cadena</h2><p>Avance de relevamiento de cada cadena. Toca "Ver puntos de venta" para abrir su detalle.</p></div></div>
             <div class="cr-list">${filasCad.length ? filasCad.map((x) => { const a = pct(x.rel, x.total) || 0; return `<div class="cr"><div class="cr-n"><b>${esc(x.nombre)}</b><button type="button" class="cr-ver" data-cad="${esc(x.nombre)}">Ver puntos de venta →</button></div>
               <div class="cr-m"><div class="cr-bar"><i style="width:${a}%"></i></div><div class="cr-leg"><span><i class="ok"></i><b>${x.rel}</b> relevados</span><span><i class="pend"></i><b>${x.total - x.rel}</b> sin relevar</span><span class="mut">· total ${x.total}</span><span class="cr-p">${a}%</span></div></div></div>`; }).join('') : '<div class="empty">Sin cadenas</div>'}</div></section>
-          ${secNotas}${cadSel ? drawerCadena(cadSel) : ''}`;
+          ${panelEa}${secNotas}${cadSel ? drawerCadena(cadSel) : ''}`;
 
     // ── Espacios no encontrados y adicionales: por punto de venta y marca, "no se encontró el contemplado" junto a "sí se encontró este otro" ──
     const LIM_FAV = 6;
@@ -1096,6 +1134,7 @@
       const refs = tipoDe(x.tipo) ? planosDe(x.pdv, x.marca, tipoDe(x.tipo).id) : [];
       lightbox([...(refs[0] ? [{ url: refs[0].url, caption: 'Planograma ideal', fijo: true }] : []), ...x.fotos.map((p, i) => ({ url: p.url, caption: `Foto auditada${x.fotos.length > 1 ? ` ${i + 1} de ${x.fotos.length}` : ''} · ${fmtFecha(p.ts)}`, tags: i === 0 ? tags(x) : '' }))], '', true);
     });
+    $app.querySelectorAll('[data-eares]').forEach((b) => b.onclick = () => { state.eaRes = b.dataset.eares; pintarTablero(); });
     $app.querySelectorAll('[data-colres]').forEach((b) => b.onclick = () => { state.colRes = b.dataset.colres; pintarTablero(); });
     $app.querySelectorAll('[data-colimg]').forEach((b) => b.onclick = () => lightbox([{ url: b.dataset.colimg, fijo: true }]));
     // Tocar una imagen de la comparativa abre el visor con todas las del mismo lado (flechas en pantalla y del teclado).
