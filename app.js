@@ -741,21 +741,18 @@
       if (v) { v.fotos.push(x); v.fin = x.ts; v.criterios = [...new Set([...v.criterios, ...(x.criterios || [])])]; }
       else visitas.push({ id: x.id, pdv: x.pdv, marca: x.marca, tipo: x.tipo, relevador: x.relevador, ts: x.ts, fin: x.ts, fotos: [x], criterios: [...(x.criterios || [])] });
     });
-    // Relevamientos seguidos del mismo espacio (mismo relevador, a menos de 20 min uno del otro): cada uno queda aparte pero se marca "1 de 3 · mismo espacio".
+    // Relevamientos seguidos del mismo espacio (mismo relevador, a menos de 20 min uno del otro) cuentan como UNO solo:
+    // valen las respuestas del ultimo y se conservan las fotos de todos (primero las del ultimo).
     const cadenas = [], abierta = new Map();
     visitas.forEach((v) => {   // ya vienen de la mas antigua a la mas nueva
       const k = [v.pdv, v.marca, v.tipo, v.relevador].join('|'), ch = abierta.get(k);
       if (ch && v.ts - ch[ch.length - 1].fin <= 20 * 60 * 1000) ch.push(v);
       else { const nuevo = [v]; abierta.set(k, nuevo); cadenas.push(nuevo); }
     });
-    cadenas.filter((ch) => ch.length > 1).forEach((ch) => ch.forEach((v, i) => { v.rep = { i: i + 1, n: ch.length, ch }; }));
-    visitas.sort((a, b) => b.ts - a.ts);
-    // Lo mas nuevo arriba, pero los relevamientos de un mismo espacio van juntos y en orden 1, 2, 3 (el grupo se ubica donde esta su ultimo envio).
-    const orden = [], puestos = new Set();
-    visitas.forEach((v) => { if (puestos.has(v)) return; (v.rep ? v.rep.ch : [v]).forEach((q) => { puestos.add(q); orden.push(q); }); });
-    return orden;
+    const unidos = cadenas.map((ch) => (ch.length === 1 ? ch[0] : { ...ch[ch.length - 1], fotos: [...ch].reverse().flatMap((v) => v.fotos), rep: ch.length }));
+    return unidos.sort((a, b) => b.ts - a.ts);
     };
-    const repHtml = (v) => v.rep ? `<span class="rep" title="Mismo punto de venta, marca y espacio relevado más de una vez seguida">Relevamiento ${v.rep.i} de ${v.rep.n} · mismo espacio</span>` : '';
+    const repHtml = (v) => v.rep ? `<span class="rep" title="Mismo punto de venta, marca y espacio relevado varias veces seguidas: cuenta como uno y vale el último">Relevado ${v.rep} veces · cuenta como 1</span>` : '';
     // Con planograma de referencia (el que se compara con la foto): sin filtros, esos relevamientos van primero y los que no tienen, al final; con filtros se respeta lo elegido.
     const conRef = (v) => { const t = tipoDe(v.tipo); return !!(t && planosDe(v.pdv, v.marca, t.id).length); };
     const V = agrupar(lista);
