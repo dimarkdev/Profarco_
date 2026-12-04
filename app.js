@@ -752,7 +752,7 @@
     const unidos = cadenas.map((ch) => (ch.length === 1 ? ch[0] : { ...ch[ch.length - 1], fotos: [...ch].reverse().flatMap((v) => v.fotos), rep: ch.length }));
     return unidos.sort((a, b) => b.ts - a.ts);
     };
-    const repHtml = (v) => v.rep ? `<span class="rep" title="Mismo punto de venta, marca y espacio relevado varias veces seguidas: cuenta como uno y vale el último">Relevado ${v.rep} veces · cuenta como 1</span>` : '';
+    const repHtml = (v) => v.rep ? `<span class="rep">Relevado ${v.rep} veces</span>` : '';
     // Con planograma de referencia (el que se compara con la foto): sin filtros, esos relevamientos van primero y los que no tienen, al final; con filtros se respeta lo elegido.
     const conRef = (v) => { const t = tipoDe(v.tipo); return !!(t && planosDe(v.pdv, v.marca, t.id).length); };
     const V = agrupar(lista);
@@ -919,13 +919,14 @@
     // ── Resumen: indicadores y estado por punto de venta (con filtro) ──
     // ── Espacios acordados por cadena (planilla "Espacios por punto de venta"): por cadena → local → espacio, con cuáles cumplen y cuáles no. Por cada espacio acordado se toman sus relevamientos más recientes (tantos como la cantidad pedida). ──
     const VtsEa = [...V].sort((x, y) => y.ts - x.ts);
-    const eaCads = new Map();
+    const eaCads = new Map(), eaUsados = new Set();   // relevamientos que cubren algun espacio acordado
     pdvsVista.forEach((nombre) => {
       const pp = state.pdvs.find((x) => x.nombre === nombre);
       if (!pp || !(pp.esperados || []).length) return;
       const items = pp.esperados.map((e) => {
         const n = Number(e.n) || 1, ms = String(e.m).split(/\s*[\/,]\s*/).filter(Boolean).map(claveMarca), tk = claveTipo(e.t);
         const its = VtsEa.filter((v) => v.pdv === nombre && claveTipo(v.tipo) === tk && ms.includes(claveMarca(v.marca))).slice(0, n);
+        its.forEach((v) => eaUsados.add(v));
         const ok = its.filter((v) => resDe(v) === 'cumple').length, no = its.filter((v) => resDe(v) && resDe(v) !== 'cumple').length;
         return { m: String(e.m).trim(), t: String(e.t).trim(), tot: n, ok, no, fa: n - ok - no };
       });
@@ -955,12 +956,21 @@
             ${eaLista.filter((c) => !eaRes || c.locs.some((l) => l.est === eaRes)).map((c) => { const ls = c.locs.filter((l) => !eaRes || l.est === eaRes).sort((a, b) => b.no - a.no || a.nombre.localeCompare(b.nombre));
               return `<details class="ec" ${eaRes ? 'open' : ''}><summary><span class="ec-n"><b>${esc(c.nombre)}</b><small>${c.tot} espacios acordados · ${eaRes ? ls.length + ' local' + (ls.length === 1 ? '' : 'es') + ' ' + (eaRes === 'cumple' ? 'que cumplen' : 'que no cumplen') : c.locs.length + ' local' + (c.locs.length === 1 ? '' : 'es')}</small></span>${eaBar(c)}<span class="ec-r">${eaLeg(c)}</span></summary>${ls.map(eaLocal).join('')}</details>`; }).join('') || '<div class="empty">Ninguna cadena con ese resultado.</div>'}</section>` : '';
 
+    // "Espacios relevados" (tarjeta del Resumen) = los que cubren lo acordado + los adicionales. Cada espacio (punto de venta, marca y tipo) se toma una sola vez:
+    // las visitas repetidas de otro momento u otro relevador no suman aca (siguen en el registro y en las demas secciones).
+    const claveEsp = (v) => [v.pdv, claveMarca(v.marca), claveTipo(v.tipo)].join('|');
+    const eaCubiertos = new Set([...eaUsados].map(claveEsp));
+    const eaAdic = new Set(V.filter((v) => !eaUsados.has(v)).map(claveEsp).filter((k) => !eaCubiertos.has(k))).size,
+        eaRel = eaUsados.size + eaAdic, eaDobles = eaTot - eaFa - eaUsados.size;
+    const relDesglose = eaTot ? `<div class="cr-leg" style="flex:1;flex-direction:column;gap:1px;margin:0"><span><b>${eaUsados.size}</b> del acuerdo</span><span><b>${eaAdic}</b> adicionales</span></div>` : '';
+    const relNota = eaTot ? ` Espacios relevados: ${eaUsados.size} corresponden a lo acordado${eaDobles > 0 ? ` (${eaDobles} de ellos ${eaDobles === 1 ? 'vale' : 'valen'} por dos espacios)` : ''} y ${eaAdic} son adicionales encontrados o revisados fuera del acuerdo.` : '';
+
     const secResumen = `<section><h1>Resumen</h1><p class="sub">Avance del relevamiento y resultados del período.</p><div class="filt">${buscador}</div>
             <div class="k-grid k3">
               ${kpi('ok', 'pin', 'Puntos de venta relevados', `${relevados} <small>de ${pdvsVista.length}</small>`, `<div class="k-bar"><b class="ok" style="width:${pctRuta || 0}%"></b></div>`, 'det')}
-              ${kpi('az', 'foto', 'Espacios relevados', n, '', 'esp')}
-              ${eaTot ? kpi('warn', 'cumple', 'Espacios acordados encontrados', `${pct(eaOk, eaTot)}% <small>${eaOk} de ${eaTot}</small>`, `<div class="k-bar"><b class="ok" style="width:${pct(eaOk, eaTot) || 0}%"></b></div>`) : kpi('warn', 'cumple', 'Cumplimiento', pctCumple === null ? '–' : pctCumple + '%', `<div class="k-bar"><b class="ok" style="width:${pctCumple || 0}%"></b></div>`, 'eval')}
-            </div><div class="k-nota">Avance: ${pctRuta === null ? '–' : pctRuta + '%'} de los puntos de venta ya relevados (${relevados} de ${pdvsVista.length}). ${eaTot ? `Espacios acordados encontrados: ${eaOk} de ${eaTot} se encontraron en su lugar; ${eaNo} no se encontraron y ${eaFa} todavía no se relevaron.` : `Cumplimiento: ${conRes ? `${c} de ${conRes} góndolas auditadas cumplen${C.CRITERIO_CUMPLIMIENTO === 'presencia' ? ' (el espacio acordado se encontró en su lugar)' : ''}` : 'aún no hay góndolas auditadas'}; los puntos de venta sin relevar no entran en este porcentaje.`}${notasAdic.length ? ` Espacios encontrados fuera de lo contemplado en los acuerdos: ${notasAdic.length}.` : ''}</div></section>
+              ${eaTot ? kpi('warn', 'cumple', 'Espacios acordados encontrados', `${pct(eaOk, eaTot)}% <small>${eaOk} de ${eaTot}</small>`, `<div style="flex:1;display:flex;flex-direction:column;gap:5px"><div class="k-bar" style="flex:none"><b class="ok" style="width:${pct(eaOk, eaTot) || 0}%"></b></div><div class="cr-leg" style="margin:0;gap:1px 10px"><span><b>${eaTot}</b> acordados</span><span><b>${eaNo}</b> no encontrados</span></div></div>`) : kpi('warn', 'cumple', 'Cumplimiento', pctCumple === null ? '–' : pctCumple + '%', `<div class="k-bar"><b class="ok" style="width:${pctCumple || 0}%"></b></div>`, 'eval')}
+              ${kpi('az', 'foto', 'Espacios relevados', eaTot ? eaRel : n, relDesglose, 'esp')}
+            </div><div class="k-nota">Avance: ${pctRuta === null ? '–' : pctRuta + '%'} de los puntos de venta ya relevados (${relevados} de ${pdvsVista.length}). ${eaTot ? `Espacios acordados encontrados: ${eaOk} de ${eaTot} se encontraron en su lugar; ${eaNo} no se encontraron y ${eaFa} todavía no se relevaron.` : `Cumplimiento: ${conRes ? `${c} de ${conRes} góndolas auditadas cumplen${C.CRITERIO_CUMPLIMIENTO === 'presencia' ? ' (el espacio acordado se encontró en su lugar)' : ''}` : 'aún no hay góndolas auditadas'}; los puntos de venta sin relevar no entran en este porcentaje.`}${eaTot ? relNota : notasAdic.length ? ` Espacios encontrados fuera de lo contemplado en los acuerdos: ${notasAdic.length}.` : ''}</div></section>
           ${panelEa}
           <section class="panel" id="s-cad"><div class="p-head"><i class="k-ico az">${svg('grid', 18)}</i><div><h2>Estado por cadena</h2><p>Avance de relevamiento de cada cadena. Toca "Ver puntos de venta" para abrir su detalle.</p></div></div>
             <div class="cr-list">${filasCad.length ? filasCad.map((x) => { const a = pct(x.rel, x.total) || 0; return `<div class="cr"><div class="cr-n"><b>${esc(x.nombre)}</b><button type="button" class="cr-ver" data-cad="${esc(x.nombre)}">Ver puntos de venta →</button></div>
