@@ -307,11 +307,8 @@ body.pin-carga .pin-bg { filter: blur(4px); }
 .pin-wrap.cargando .pin-card, .pin-wrap.cargando .pin-foot { filter: blur(7px); pointer-events: none; user-select: none; }
 .pin-ld { position: absolute; inset: 0; z-index: 3; display: grid; place-items: center; animation: pin-ld-in .3s ease both; }
 .pin-ld .ld { min-height: 0; }
-/* Al recargar con la sesion abierta: la pantalla que se estaba viendo queda borrosa y la animacion corre encima. */
-body.recarga > *:not(.recarga-ld) { filter: blur(10px); pointer-events: none; user-select: none; }
-.recarga-ld { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; background: rgba(255, 255, 255, .6); animation: pin-ld-in .3s ease both; }
-.recarga-ld .ld { min-height: 0; }
-body.recarga img:not([src^="img/"]) { visibility: hidden; }   /* sin fotos de relevamiento: solo la estructura del tablero (el logo y los iconos propios se ven) */
+/* Con la sesion abierta se muestra lo ultimo visto; este aviso queda abajo mientras llegan los datos nuevos. */
+.act-aviso { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 9999; max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 999px; background: #0b2a4f; color: #fff; font-size: 13px; font-weight: 600; text-align: center; box-shadow: 0 8px 24px rgba(0, 0, 0, .22); pointer-events: none; }
 @keyframes pin-ld-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .pin-ld { animation: none; } }
 
@@ -824,3 +821,18 @@ details.ec2 { margin-left: 18px; }
 .ea-big { font-size: 1.05rem; color: #5d6d6a; } .ea-big b { font-size: 2.2rem; color: #101a18; } .ea-big span { display: block; font-size: 12.5px; }
 .ea-bar small { display: block; margin-top: 6px; font-size: 12.5px; color: #5d6d6a; } .ea-bar b.ok { color: #1d9a43; } .ea-bar b.bad { color: #d33; }
 @media (max-width: 700px) { .ea-head { grid-template-columns: 1fr; gap: 10px; } }
+
+/* Encontrado pero no favorable ("Cumple con observaciones"): ambar. */
+.ec-bar i.warn { background: #d89b14; } .ec-l b.warn, .ea-bar b.warn { color: #c58a0a; }
+.ea-tag.warn { background: #faeeda; color: #854f0b; }
+.k-bar.dos { display: flex; } .k-bar.dos b { border-radius: 0; flex: none; } .k-bar.dos b.warn { background: #d89b14; } .k-bar.dos b.bad { background: #d64545; }
+.esp .esp-bar { display: flex; } .esp .esp-bar i { border-radius: 0; flex: none; }
+.fn-nota { margin: -6px 0 14px; font-size: 12.5px; color: #5d6d6a; }
+.pdv-row.det-l { grid-template-columns: minmax(0, 2fr) minmax(0, 1.4fr) 84px; }
+.pdv-row.det-l .pdv-n small { display: block; }
+@media (max-width: 640px) { .pdv-row.det-l { grid-template-columns: minmax(0, 1fr) 70px; } .pdv-row.det-l .k-bar { display: none; } }
+
+/* Espacio auditado que no estaba contemplado en el acuerdo del local */
+.adic-tag { display: inline-block; margin-top: 4px; padding: 2px 9px; border-radius: 999px; background: #fdebd0; color: #9a5b00; border: 1px solid #f0c78a; font-size: 11.5px; font-weight: 700; }
+.ec-r .adic-tag { margin-top: 0; }
+.g-item .g-adic { position: absolute; top: 8px; left: 8px; z-index: 1; background: #f5a623; color: #fff; font-size: 11.5px; font-weight: 800; padding: 3px 10px; border-radius: 999px; box-shadow: 0 1px 4px rgba(0,0,0,.25); }

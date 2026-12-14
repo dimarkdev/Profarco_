@@ -107,7 +107,13 @@
     },
     // ambito 'tablero' (clave del cliente) o 'admin' (planogramas, solo nosotros).
     async verificarPin(pin, ambito) {
-      if (REMOTO) { try { await post({ action: 'pin', pin, ambito }); return true; } catch (e) { if (/Demasiados/.test(e.message)) throw e; return false; } }
+      if (REMOTO) {
+        try { await post({ action: 'pin', pin, ambito }); return true; } catch (e) {
+          if (/(Clave|PIN) incorrect/.test(e.message)) return false;
+          // Sin señal o servidor caido no es una clave mala: no se olvida la sesion ni lo ultimo que se vio.
+          throw /Demasiados/.test(e.message) ? e : new Error('Sin conexión con Drive. Intenta de nuevo.');
+        }
+      }
       return pin === (ambito === 'admin' ? C.ADMIN_PIN_PRUEBA : C.TABLERO_PIN_PRUEBA) || pin === C.ADMIN_PIN_PRUEBA;
     },
 
@@ -191,7 +197,6 @@
     // Todas las fotos para el tablero: las de Drive (requiere la clave) + las que siguen en cola.
     async todasLasFotos(pin) {
       const locales = await Store.fotosLocales();
-      Store.notas = [];
       if (!REMOTO) { Store.notas = (await DB.all('fotos')).filter((f) => f.kind === 'nota'); return locales; }
       const j = await post({ action: 'fotos', pin });
       Store.notas = [...(j.notas || []), ...(await DB.all('fotos')).filter((f) => f.kind === 'nota').map((f) => ({ ts: f.ts, relevador: f.relevador, pdv: f.pdv, marca: f.marca, tipo: f.tipo, texto: f.texto }))];

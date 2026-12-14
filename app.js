@@ -605,14 +605,13 @@
       }
     } catch (e) { /* sin almacenamiento */ }
     const guardada = localStorage.getItem(clave) || sessionStorage.getItem(clave);
-    // Clave recordada: no se muestra la pantalla de clave. Si hay copia de lo ultimo que se vio, esa pantalla queda borrosa con la animacion encima; si no, solo la animacion.
-    const quitarCarga = () => { document.body.classList.remove('recarga'); document.querySelector('.recarga-ld')?.remove(); };
-    const descartarPrevia = () => { quitarCarga(); if (state.vistaPrevia) { state.vistaPrevia = false; state.datos = null; $app.innerHTML = ''; document.body.classList.remove('dash'); } try { sessionStorage.removeItem('tablero-previa'); } catch (e) { /* nada */ } };
+    // Clave recordada: no se muestra la pantalla de clave. Si hay copia de lo ultimo que se vio, se muestra enseguida con un aviso mientras llegan los datos nuevos; si no, la animacion.
+    const descartarPrevia = () => { avisoPrevia(''); if (ambito === 'tablero') borrarPrevia(); if (state.vistaPrevia) { state.vistaPrevia = false; state.datos = null; $app.innerHTML = ''; document.body.classList.remove('dash'); } };
     if (guardada) {
-      if (state.vistaPrevia) { document.body.classList.add('recarga'); document.body.insertAdjacentHTML('beforeend', `<div class="recarga-ld">${cargador('Cargando, aguarde un momento...')}</div>`); }
+      if (state.vistaPrevia) avisoPrevia(`Mostrando lo último visto (${fmtFecha(state.previaTs)}) · actualizando…`);
       else $app.innerHTML = cargador('Cargando, aguarde un momento...');
       const v = await valida(guardada);
-      if (v || (v === null && state.datos)) { await siguiente(guardada); quitarCarga(); return; }   // bloqueado con el tablero ya abierto: se conserva lo que se ve
+      if (v || (v === null && state.datos)) { await siguiente(guardada); return; }   // bloqueado con el tablero ya abierto: se conserva lo que se ve
       descartarPrevia();   // la clave guardada ya no vale: se pide de nuevo
     } else if (state.vistaPrevia) descartarPrevia();
     // Ingreso: tarjeta clara sobre fondo con cuadros flotantes
@@ -679,12 +678,29 @@
   }
 
   // ═══════════ TABLERO ═══════════
-  async function vistaTablero(pin) {
+  // Copia de lo ultimo que se vio, para mostrarla apenas se abre. Con "Recordarme" queda en el dispositivo; sin eso, solo en esta pestaña. Se borra al cerrar sesion o si la clave deja de valer.
+  const PREVIA = 'tablero-previa';
+  function borrarPrevia() { for (const a of ['localStorage', 'sessionStorage']) try { window[a].removeItem(PREVIA); } catch (e) { /* sin almacenamiento */ } }
+  function guardarPrevia() {
+    borrarPrevia();
+    try { (localStorage.getItem('pin-tablero') ? localStorage : sessionStorage).setItem(PREVIA, JSON.stringify({ d: state.datos.filter((x) => !x.pendiente), p: state.pdvs, n: S.notas || [], t: Date.now() })); } catch (e) { /* sin espacio: la proxima vez solo se vera la animacion */ }
+  }
+  function leerPrevia() {
+    try { if (!(localStorage.getItem('pin-tablero') || sessionStorage.getItem('pin-tablero'))) return null; const c = JSON.parse(localStorage.getItem(PREVIA) || sessionStorage.getItem(PREVIA) || 'null'); return c && c.d ? c : null; } catch (e) { return null; }
+  }
+  function avisoPrevia(texto) {
+    let a = document.querySelector('.act-aviso');
+    if (!texto) { if (a) a.remove(); return; }
+    if (!a) { a = document.createElement('div'); a.className = 'act-aviso'; a.setAttribute('role', 'status'); document.body.appendChild(a); }
+    a.textContent = texto;
+  }
+  async function vistaTablero(pin, fotos) {
     if (!state.datos && !$app.querySelector('.pin-wrap')) $app.innerHTML = cargador('Cargando, aguarde un momento...');   // si sigue la pantalla de clave, la animacion corre sobre ella
-    try { state.datos = await S.todasLasFotos(pin); } catch (e) {
-      if (state.datos) { toast(e.message); restaurarSeccion(); return pintarTablero(); }
+    try { state.datos = await (fotos || S.todasLasFotos(pin)); } catch (e) {
+      if (state.datos) { toast(e.message); if (state.vistaPrevia) avisoPrevia(`No se pudo actualizar: se muestra lo último visto (${fmtFecha(state.previaTs)}). Recargá para reintentar.`); restaurarSeccion(); return pintarTablero(); }
       $app.innerHTML = `<div class="wrap wide"><div class="empty">No se pudo leer Drive: ${esc(e.message)}</div></div>`; return; }
-    try { sessionStorage.setItem('tablero-previa', JSON.stringify({ d: state.datos, p: state.pdvs })); } catch (e) { /* sin espacio: al recargar solo se vera la animacion */ }
+    state.vistaPrevia = false; avisoPrevia('');
+    guardarPrevia();
     restaurarSeccion();
     pintarTablero();
   }
@@ -752,7 +768,8 @@
     const unidos = cadenas.map((ch) => (ch.length === 1 ? ch[0] : { ...ch[ch.length - 1], fotos: [...ch].reverse().flatMap((v) => v.fotos), rep: ch.length }));
     return unidos.sort((a, b) => b.ts - a.ts);
     };
-    const repHtml = (v) => v.rep ? `<span class="rep">Relevado ${v.rep} veces</span>` : '';
+    let esAdic = () => false;   // se define mas abajo, cuando se conocen los espacios acordados
+    const repHtml = (v) => (v.rep ? `<span class="rep">Relevado ${v.rep} veces</span>` : '') + (esAdic(v) ? ' <span class="adic-tag" title="Espacio auditado que no estaba contemplado en el acuerdo del local">Espacio adicional auditado</span>' : '');
     // Con planograma de referencia (el que se compara con la foto): sin filtros, esos relevamientos van primero y los que no tienen, al final; con filtros se respeta lo elegido.
     const conRef = (v) => { const t = tipoDe(v.tipo); return !!(t && planosDe(v.pdv, v.marca, t.id).length); };
     const V = agrupar(lista);
@@ -836,6 +853,11 @@
     // ── Evaluación: planograma vs foto auditada ──
     // Al abrir (sin elegir una foto) se muestra primero una góndola ideal: de Biggie, todo favorable y con planograma de referencia; si no hay, otra cadena igual, luego una que cumple con planograma, y si no, la primera.
     const todoFav = (v) => !C.PREGUNTAS.some((q) => { const o = q.opciones.find((x) => critAplica(v.criterios).includes(x.id)); return o && o.tono !== 'ok'; });
+    // Encontrado pero no favorable: cumple por presencia, pero alguna respuesta no es favorable. Se pinta en ambar; los conteos de cumple no cambian.
+    const conObs = (v) => resDe(v) === 'cumple' && !todoFav(v);
+    const claseRes = (v) => (conObs(v) ? 'warn' : resDe(v) === 'cumple' ? 'ok' : resDe(v) ? 'bad' : 'mut');
+    const textoRes = (v) => (conObs(v) ? 'Cumple con observaciones' : resDe(v) ? criterioDe(resDe(v)).texto : '–');
+    const barraOk = (ok, ob, tot) => `<b class="ok" style="width:${tot ? ((ok - ob) / tot) * 100 : 0}%"></b><b class="warn" style="width:${tot ? (ob / tot) * 100 : 0}%"></b>`;
     const elegida = V.findIndex((v) => v.fotos.some((x) => x.id === state.sel));
     const idx = elegida >= 0 ? elegida : Math.max(0, [(v) => esBiggie(v.pdv) && resDe(v) === 'cumple' && todoFav(v) && conRef(v), (v) => resDe(v) === 'cumple' && todoFav(v) && conRef(v), (v) => resDe(v) === 'cumple' && conRef(v), (v) => conRef(v)].reduce((r, fn) => (r >= 0 ? r : V.findIndex(fn)), -1));
     const sel = V[idx] || null;
@@ -928,30 +950,32 @@
         const its = VtsEa.filter((v) => v.pdv === nombre && claveTipo(v.tipo) === tk && ms.includes(claveMarca(v.marca))).slice(0, n);
         its.forEach((v) => eaUsados.add(v));
         const ok = its.filter((v) => resDe(v) === 'cumple').length, no = its.filter((v) => resDe(v) && resDe(v) !== 'cumple').length;
-        return { m: String(e.m).trim(), t: String(e.t).trim(), tot: n, ok, no, fa: n - ok - no };
+        return { m: String(e.m).trim(), t: String(e.t).trim(), tot: n, ok, ob: its.filter(conObs).length, no, fa: n - ok - no };
       });
-      const L = { nombre, items, tot: 0, ok: 0, no: 0, fa: 0 };
-      items.forEach((i) => { L.tot += i.tot; L.ok += i.ok; L.no += i.no; L.fa += i.fa; });
+      const L = { nombre, items, tot: 0, ok: 0, ob: 0, no: 0, fa: 0 };
+      items.forEach((i) => { L.tot += i.tot; L.ok += i.ok; L.ob += i.ob; L.no += i.no; L.fa += i.fa; });
       L.est = L.no ? 'no_cumple' : L.ok ? 'cumple' : 'sin';   // un local "no cumple" si alguno de sus espacios acordados no se encontró
       const k = pp.cadena || 'Sin cadena';
-      if (!eaCads.has(k)) eaCads.set(k, { nombre: k, locs: [], tot: 0, ok: 0, no: 0, fa: 0 });
-      const ca = eaCads.get(k); ca.locs.push(L); ca.tot += L.tot; ca.ok += L.ok; ca.no += L.no; ca.fa += L.fa;
+      if (!eaCads.has(k)) eaCads.set(k, { nombre: k, locs: [], tot: 0, ok: 0, ob: 0, no: 0, fa: 0 });
+      const ca = eaCads.get(k); ca.locs.push(L); ca.tot += L.tot; ca.ok += L.ok; ca.ob += L.ob; ca.no += L.no; ca.fa += L.fa;
     });
     const eaRes = state.eaRes || '';
     const eaLista = [...eaCads.values()].sort((a, b) => b.tot - a.tot || a.nombre.localeCompare(b.nombre));
     const eaLocs = eaLista.flatMap((c) => c.locs);
     const eaTot = eaLista.reduce((t, c) => t + c.tot, 0), eaOk = eaLista.reduce((t, c) => t + c.ok, 0), eaNo = eaLista.reduce((t, c) => t + c.no, 0), eaFa = eaLista.reduce((t, c) => t + c.fa, 0);
-    const eaLeg = (x) => `<span class="ec-l"><b class="ok">${x.ok}</b> cumplen</span><span class="ec-l"><b class="bad">${x.no}</b> no cumplen</span><span class="ec-l mut"><b>${x.fa}</b> sin relevar</span>`;
-    const eaBar = (x) => `<div class="ec-bar"><i class="ok" style="width:${(x.ok / x.tot) * 100}%"></i><i class="bad" style="width:${(x.no / x.tot) * 100}%"></i></div>`;
+    const eaOb = eaLista.reduce((t, c) => t + c.ob, 0);
+    const eaSeg = (x) => `<i class="ok" style="width:${((x.ok - x.ob) / x.tot) * 100}%"></i><i class="warn" style="width:${(x.ob / x.tot) * 100}%"></i><i class="bad" style="width:${(x.no / x.tot) * 100}%"></i>`;
+    const eaLeg = (x) => `<span class="ec-l"><b class="ok">${x.ok}</b> cumplen${x.ob ? ` (<b class="warn">${x.ob}</b> con observaciones)` : ''}</span><span class="ec-l"><b class="bad">${x.no}</b> no cumplen</span><span class="ec-l mut"><b>${x.fa}</b> sin relevar</span>`;
+    const eaBar = (x) => `<div class="ec-bar">${eaSeg(x)}</div>`;
     const eaEstado = (i) => {
-      const txt = i.tot === 1 ? (i.no ? 'No cumple' : i.ok ? 'Cumple' : 'Sin relevar') : [i.ok ? i.ok + ' cumple' : '', i.no ? i.no + ' no cumple' : '', i.fa ? i.fa + ' sin relevar' : ''].filter(Boolean).join(' · ');
-      return `<span class="ea-tag ${i.no ? 'bad' : i.ok ? 'ok' : 'mut'}">${txt}</span>`;
+      const txt = i.tot === 1 ? (i.no ? 'No cumple' : i.ob ? 'Cumple con observaciones' : i.ok ? 'Cumple' : 'Sin relevar') : [i.ok ? i.ok + ' cumple' + (i.ob ? ` (${i.ob} con observaciones)` : '') : '', i.no ? i.no + ' no cumple' : '', i.fa ? i.fa + ' sin relevar' : ''].filter(Boolean).join(' · ');
+      return `<span class="ea-tag ${i.no ? 'bad' : i.ob ? 'warn' : i.ok ? 'ok' : 'mut'}">${txt}</span>`;
     };
     const eaLocal = (L) => `<details class="ec ec2"><summary><span class="ec-n"><b>${esc(L.nombre)}</b><small>${L.tot} espacio${L.tot === 1 ? '' : 's'} acordado${L.tot === 1 ? '' : 's'}</small></span>${eaBar(L)}<span class="ec-r">${eaLeg(L)}</span></summary>
         ${[...L.items].sort((a, b) => (b.no > 0) - (a.no > 0) || a.m.localeCompare(b.m)).map((i) => `<div class="ec-t"><span class="ec-n"><b>${esc(verM(i.m))} · ${esc(i.t)}</b><small>${i.tot} acordado${i.tot === 1 ? '' : 's'}</small></span><span></span><span class="ec-r">${eaEstado(i)}</span></div>`).join('')}</details>`;
     const eaBtn = (v, t, n) => `<button class="seg-b ${eaRes === v ? 'on' : ''}" data-eares="${v}">${t} · ${n}</button>`;
     const panelEa = eaTot ? `<section class="panel" id="s-ea"><div class="p-head"><i class="k-ico ok">${svg('cumple', 18)}</i><div><h2>Espacios acordados por cadena</h2><p>Abrí una cadena para ver sus locales y un local para ver sus espacios.</p></div></div>
-            <div class="ea-head"><div class="ea-big"><b>${eaOk}</b> de ${eaTot}<span>espacios acordados encontrados</span></div><div class="ea-bar"><div class="ec-bar"><i class="ok" style="width:${(eaOk / eaTot) * 100}%"></i><i class="bad" style="width:${(eaNo / eaTot) * 100}%"></i></div><small><b class="ok">${pct(eaOk, eaTot)}%</b> encontrados · <b class="bad">${eaNo}</b> no encontrados · <b>${eaFa}</b> sin relevar</small></div></div>
+            <div class="ea-head"><div class="ea-big"><b>${eaOk}</b> de ${eaTot}<span>espacios acordados encontrados</span></div><div class="ea-bar"><div class="ec-bar">${eaSeg({ ok: eaOk, ob: eaOb, no: eaNo, tot: eaTot })}</div><small><b class="ok">${pct(eaOk, eaTot)}%</b> encontrados${eaOb ? ` (<b class="warn">${eaOb}</b> con observaciones)` : ''} · <b class="bad">${eaNo}</b> no encontrados · <b>${eaFa}</b> sin relevar</small></div></div>
             <div class="seg sm" style="margin:2px 0 12px">${eaBtn('', 'Todos', eaLocs.length + ' locales')}${eaBtn('cumple', 'Cumple', eaLocs.filter((l) => l.est === 'cumple').length + ' locales')}${eaBtn('no_cumple', 'No cumple', eaLocs.filter((l) => l.est === 'no_cumple').length + ' locales')}</div>
             ${eaLista.filter((c) => !eaRes || c.locs.some((l) => l.est === eaRes)).map((c) => { const ls = c.locs.filter((l) => !eaRes || l.est === eaRes).sort((a, b) => b.no - a.no || a.nombre.localeCompare(b.nombre));
               return `<details class="ec" ${eaRes ? 'open' : ''}><summary><span class="ec-n"><b>${esc(c.nombre)}</b><small>${c.tot} espacios acordados · ${eaRes ? ls.length + ' local' + (ls.length === 1 ? '' : 'es') + ' ' + (eaRes === 'cumple' ? 'que cumplen' : 'que no cumplen') : c.locs.length + ' local' + (c.locs.length === 1 ? '' : 'es')}</small></span>${eaBar(c)}<span class="ec-r">${eaLeg(c)}</span></summary>${ls.map(eaLocal).join('')}</details>`; }).join('') || '<div class="empty">Ninguna cadena con ese resultado.</div>'}</section>` : '';
@@ -962,16 +986,26 @@
     const eaCubiertos = new Set([...eaUsados].map(claveEsp));
     const eaAdic = new Set(V.filter((v) => !eaUsados.has(v)).map(claveEsp).filter((k) => !eaCubiertos.has(k))).size,
         eaRel = eaUsados.size + eaAdic, eaDobles = eaTot - eaFa - eaUsados.size;
+    const eaConAcuerdo = new Set(eaLocs.map((l) => l.nombre));
+    esAdic = (v) => eaConAcuerdo.has(v.pdv) && !eaCubiertos.has(claveEsp(v));   // relevado en un local con acuerdo, pero ese espacio (marca + tipo) no figura en el acuerdo
+    const adicVistos = new Set(), adicLista = [];
+    V.filter(esAdic).forEach((v) => { const k = claveEsp(v); if (!adicVistos.has(k)) { adicVistos.add(k); adicLista.push(v); } });   // V viene de lo mas nuevo a lo mas viejo
+    const adicCads = new Map();
+    adicLista.forEach((v) => { const pp = state.pdvs.find((x) => x.nombre === v.pdv), cn = (pp && pp.cadena) || 'Sin cadena'; if (!adicCads.has(cn)) adicCads.set(cn, { nombre: cn, locs: new Map(), n: 0 }); const c1 = adicCads.get(cn); c1.n++; (c1.locs.get(v.pdv) || c1.locs.set(v.pdv, []).get(v.pdv)).push(v); });
+    const panelAdic = adicLista.length ? `<section class="panel" id="s-adic"><div class="p-head"><i class="k-ico warn">${svg('foto', 18)}</i><div><h2>Espacios adicionales auditados</h2><p>Espacios que se auditaron pero no estaban contemplados en el acuerdo del local. No suman a los acordados encontrados.</p></div></div>
+        <div class="ea-head"><div class="ea-big"><b>${adicLista.length}</b><span>espacios adicionales en ${new Set(adicLista.map((v) => v.pdv)).size} locales</span></div></div>
+        ${[...adicCads.values()].sort((u, w) => w.n - u.n).map((c1) => `<details class="ec"><summary><span class="ec-n"><b>${esc(c1.nombre)}</b><small>${c1.n} espacio${c1.n === 1 ? '' : 's'} adicional${c1.n === 1 ? '' : 'es'} · ${c1.locs.size} local${c1.locs.size === 1 ? '' : 'es'}</small></span></summary>
+          ${[...c1.locs.entries()].sort((u, w) => u[0].localeCompare(w[0])).map(([nom1, vs]) => `<details class="ec ec2"><summary><span class="ec-n"><b>${esc(nom1)}</b><small>${vs.length} adicional${vs.length === 1 ? '' : 'es'}</small></span></summary>${vs.map((v) => `<div class="ec-t"><span class="ec-n"><b>${esc(verM(v.marca))} · ${esc(v.tipo)}</b><small>${fmtFecha(v.ts)}</small></span><span></span><span class="ec-r"><span class="adic-tag">Espacio adicional auditado</span> <span class="ea-tag ${resDe(v) === 'cumple' ? 'ok' : 'bad'}">${resDe(v) === 'cumple' ? 'Se encontró' : 'No se encontró'}</span></span></div>`).join('')}</details>`).join('')}</details>`).join('')}</section>` : '';
     const relDesglose = eaTot ? `<div class="cr-leg" style="flex:1;flex-direction:column;gap:1px;margin:0"><span><b>${eaUsados.size}</b> del acuerdo</span><span><b>${eaAdic}</b> adicionales</span></div>` : '';
     const relNota = eaTot ? ` Espacios relevados: ${eaUsados.size} corresponden a lo acordado${eaDobles > 0 ? ` (${eaDobles} de ellos ${eaDobles === 1 ? 'vale' : 'valen'} por dos espacios)` : ''} y ${eaAdic} son adicionales encontrados o revisados fuera del acuerdo.` : '';
 
     const secResumen = `<section><h1>Resumen</h1><p class="sub">Avance del relevamiento y resultados del período.</p><div class="filt">${buscador}</div>
             <div class="k-grid k3">
               ${kpi('ok', 'pin', 'Puntos de venta relevados', `${relevados} <small>de ${pdvsVista.length}</small>`, `<div class="k-bar"><b class="ok" style="width:${pctRuta || 0}%"></b></div>`, 'det')}
-              ${eaTot ? kpi('warn', 'cumple', 'Espacios acordados encontrados', `${pct(eaOk, eaTot)}% <small>${eaOk} de ${eaTot}</small>`, `<div style="flex:1;display:flex;flex-direction:column;gap:5px"><div class="k-bar" style="flex:none"><b class="ok" style="width:${pct(eaOk, eaTot) || 0}%"></b></div><div class="cr-leg" style="margin:0;gap:1px 10px"><span><b>${eaTot}</b> acordados</span><span><b>${eaNo}</b> no encontrados</span></div></div>`) : kpi('warn', 'cumple', 'Cumplimiento', pctCumple === null ? '–' : pctCumple + '%', `<div class="k-bar"><b class="ok" style="width:${pctCumple || 0}%"></b></div>`, 'eval')}
+              ${eaTot ? kpi('warn', 'cumple', 'Espacios acordados encontrados', `${pct(eaOk, eaTot)}% <small>${eaOk} de ${eaTot}</small>`, `<div style="flex:1;display:flex;flex-direction:column;gap:5px"><div class="k-bar dos" style="flex:none">${barraOk(eaOk, eaOb, eaTot)}</div><div class="cr-leg" style="margin:0;gap:1px 10px"><span><b>${eaTot}</b> acordados</span><span><b>${eaNo}</b> no encontrados</span></div></div>`) : kpi('warn', 'cumple', 'Cumplimiento', pctCumple === null ? '–' : pctCumple + '%', `<div class="k-bar"><b class="ok" style="width:${pctCumple || 0}%"></b></div>`, 'eval')}
               ${kpi('az', 'foto', 'Espacios relevados', eaTot ? eaRel : n, relDesglose, 'esp')}
-            </div><div class="k-nota">Avance: ${pctRuta === null ? '–' : pctRuta + '%'} de los puntos de venta ya relevados (${relevados} de ${pdvsVista.length}). ${eaTot ? `Espacios acordados encontrados: ${eaOk} de ${eaTot} se encontraron en su lugar; ${eaNo} no se encontraron y ${eaFa} todavía no se relevaron.` : `Cumplimiento: ${conRes ? `${c} de ${conRes} góndolas auditadas cumplen${C.CRITERIO_CUMPLIMIENTO === 'presencia' ? ' (el espacio acordado se encontró en su lugar)' : ''}` : 'aún no hay góndolas auditadas'}; los puntos de venta sin relevar no entran en este porcentaje.`}${eaTot ? relNota : notasAdic.length ? ` Espacios encontrados fuera de lo contemplado en los acuerdos: ${notasAdic.length}.` : ''}</div></section>
-          ${panelEa}
+            </div><div class="k-nota">Avance: ${pctRuta === null ? '–' : pctRuta + '%'} de los puntos de venta ya relevados (${relevados} de ${pdvsVista.length}). ${eaTot ? `Espacios acordados encontrados: ${eaOk} de ${eaTot} se encontraron en su lugar${eaOb ? ` (${eaOb} con observaciones, en ámbar)` : ''}; ${eaNo} no se encontraron y ${eaFa} todavía no se relevaron.` : `Cumplimiento: ${conRes ? `${c} de ${conRes} góndolas auditadas cumplen${C.CRITERIO_CUMPLIMIENTO === 'presencia' ? ' (el espacio acordado se encontró en su lugar)' : ''}` : 'aún no hay góndolas auditadas'}; los puntos de venta sin relevar no entran en este porcentaje.`}${eaTot ? relNota : notasAdic.length ? ` Espacios encontrados fuera de lo contemplado en los acuerdos: ${notasAdic.length}.` : ''}</div></section>
+          ${panelEa}${panelAdic}
           <section class="panel" id="s-cad"><div class="p-head"><i class="k-ico az">${svg('grid', 18)}</i><div><h2>Estado por cadena</h2><p>Avance de relevamiento de cada cadena. Toca "Ver puntos de venta" para abrir su detalle.</p></div></div>
             <div class="cr-list">${filasCad.length ? filasCad.map((x) => { const a = pct(x.rel, x.total) || 0; return `<div class="cr"><div class="cr-n"><b>${esc(x.nombre)}</b><button type="button" class="cr-ver" data-cad="${esc(x.nombre)}">Ver puntos de venta →</button></div>
               <div class="cr-m"><div class="cr-bar"><i style="width:${a}%"></i></div><div class="cr-leg"><span><i class="ok"></i><b>${x.rel}</b> relevados</span><span><i class="pend"></i><b>${x.total - x.rel}</b> sin relevar</span><span class="mut">· total ${x.total}</span><span class="cr-p">${a}%</span></div></div></div>`; }).join('') : '<div class="empty">Sin cadenas</div>'}</div></section>
@@ -1011,7 +1045,8 @@
           <section class="panel" id="s-cmp"><div class="p-head"><i class="k-ico az">${svg('cmp', 18)}</i><div><h2>${tituloEval}</h2><p>Planograma ideal frente a cumplimiento en la foto auditada.</p></div></div>${cmp}</section>
           ${panelEsp}
           <section class="panel" id="s-ana"><div class="p-head"><i class="k-ico warn">${svg('flag', 18)}</i><div><h2>Análisis de góndolas</h2><p>${n} góndola${n === 1 ? '' : 's'} auditada${n === 1 ? '' : 's'} con los filtros elegidos</p></div></div>
-            <div class="fn-res"><span class="chip res ok">Cumple · ${c}</span><span class="chip res bad">No cumple · ${nc}</span>${sin ? `<span class="chip gry">Sin resultado · ${sin}</span>` : ''}<span class="fn-pct">${pctCumple === null ? '–' : pctCumple + '%'} cumple</span>${marcasR.map((z) => `<span class="fn-m">${esc(verM(z.m))} <em class="${tonoPct(z.pc)}">${z.pc === null ? '–' : z.pc + '%'}</em></span>`).join('')}</div>
+            <div class="fn-res"><span class="chip res ok">Cumple · ${c - V.filter(conObs).length}</span>${V.some(conObs) ? `<span class="chip res warn">Cumple con observaciones · ${V.filter(conObs).length}</span>` : ''}<span class="chip res bad">No cumple · ${nc}</span>${sin ? `<span class="chip gry">Sin resultado · ${sin}</span>` : ''}<span class="fn-pct">${pctCumple === null ? '–' : pctCumple + '%'} de las góndolas auditadas cumple (${c} de ${conRes})</span>${marcasR.map((z) => `<span class="fn-m">${esc(verM(z.m))} <em class="${tonoPct(z.pc)}">${z.pc === null ? '–' : z.pc + '%'}</em></span>`).join('')}</div>
+            ${eaTot ? `<p class="fn-nota">Este porcentaje es sobre las góndolas auditadas, incluidas las repetidas y las que están fuera de los acuerdos. Es distinto de <b>Espacios acordados encontrados</b> del Resumen${hayFiltros(vista) || hayFiltros('resumen') ? '' : ` (${pct(eaOk, eaTot)}%: ${eaOk} de ${eaTot})`}, que se calcula sobre lo acordado e incluye lo que falta relevar.</p>` : ''}
             <div class="an2">${C.PREGUNTAS.map((q) => {
               const ops = q.opciones.map((o) => { const it = V.filter((v) => critAplica(v.criterios).includes(o.id)); return { o, n: it.length, pdvs: [...new Set(it.map((v) => v.pdv))].sort((u, w) => u.localeCompare(w)) }; });
               const tot = ops.reduce((t, r) => t + r.n, 0); if (!tot) return '';
@@ -1024,18 +1059,34 @@
 
     // ── Detalle de punto de venta: resultados, fotos y evidencias ──
     const pdvsDet = pdvsAll.filter((q) => !palabras.length || coincidePdv(q) || base.some((x) => x.pdv === q));
-    const detNombre = state.det && pdvsDet.includes(state.det) ? state.det : (pdvsDet.find((q) => base.some((x) => x.pdv === q)) || pdvsDet[0] || '');
+    const detNombre = state.det && pdvsDet.includes(state.det) ? state.det : pdvsDet.length === 1 ? pdvsDet[0] : '';   // sin elegir: resumen de todos
     const detFotos = base.filter((x) => x.pdv === detNombre);
     const VD = agrupar(detFotos);
     const dc = cnt(VD, 'cumple'), dp = cnt(VD, 'parcial'), dn = cnt(VD, 'no_cumple'), dpc = pct(dc, dc + dp + dn);
     const visitaHtml = (v) => {
       const r = resDe(v), crit = critAplica(v.criterios);
       const resp = C.PREGUNTAS.map((q) => { const o = q.opciones.find((x) => crit.includes(x.id)); return o ? { q, o } : null; }).filter(Boolean);
-      return `<div class="vis"><div class="vis-h"><div><b>${esc(verM(v.marca || ''))} · ${esc(v.tipo)}</b><small>${fmtFecha(v.ts)}</small>${repHtml(v)}</div></div>
+      return `<div class="vis"><div class="vis-h"><div><b>${esc(verM(v.marca || ''))} · ${esc(v.tipo)}</b><small>${fmtFecha(v.ts)}</small>${repHtml(v)}</div>${r ? `<span class="ea-tag ${claseRes(v)}">${esc(textoRes(v))}</span>` : ''}</div>
         <div class="chips">${resp.map((q) => `<span class="chip ${q.o.tono === 'bad' ? 'red' : q.o.tono === 'warn' ? 'org' : 'grn'}"><b>${esc(q.q.corto)}:</b> ${esc(q.o.texto)}</span>`).join('')}</div>${obsDe(v) ? `<p class="muted" style="margin:8px 0 0"><b>Observación:</b> ${esc(obsDe(v))}</p>` : ''}</div>`;
     };
-    const secDet = `<section><h1>Detalle de punto de venta</h1><p class="sub">Resultados, fotos y evidencias de cada visita.</p>
-            <div class="filt">${buscador}<label class="f-sel"><span>Punto de venta</span><select id="detsel">${pdvsDet.map((q) => `<option ${q === detNombre ? 'selected' : ''}>${esc(q)}</option>`).join('')}</select></label></div>
+    const filtroDet = `<div class="filt">${buscador}<label class="f-sel"><span>Punto de venta</span><select id="detsel"><option value="">Todos los puntos de venta</option>${pdvsDet.map((q) => `<option ${q === detNombre ? 'selected' : ''}>${esc(q)}</option>`).join('')}</select></label></div>`;
+    const filasDet = detNombre || vista !== 'det' ? [] : pdvsDet.map((q) => {
+      const it = V.filter((v) => v.pdv === q), cc = cnt(it, 'cumple'), nn = cnt(it, 'no_cumple');
+      return { q, n: it.length, cc, ob: it.filter(conObs).length, nn, rc: cc + nn + cnt(it, 'parcial'), ea: eaLocs.find((l) => l.nombre === q) };
+    }).sort((a, b) => b.nn - a.nn || (b.n > 0) - (a.n > 0) || a.q.localeCompare(b.q));
+    const tc = filasDet.reduce((t, r) => t + r.cc, 0), tr = filasDet.reduce((t, r) => t + r.rc, 0), tn = filasDet.reduce((t, r) => t + r.nn, 0);
+    const secDetTodos = `<section><h1>Detalle de punto de venta</h1><p class="sub">Todos los puntos de venta. Tocá uno para ver sus resultados, fotos y evidencias.</p>
+            ${filtroDet}
+            <div class="k-grid k4">
+              ${kpi('az', 'pin', 'Puntos de venta relevados', `${filasDet.filter((r) => r.n).length} <small>de ${filasDet.length}</small>`)}
+              ${kpi('az', 'foto', 'Relevamientos', filasDet.reduce((t, r) => t + r.n, 0))}
+              ${kpi('ok', 'cumple', 'Cumplimiento', tr ? pct(tc, tr) + '%' : '–', tr ? `<div class="k-bar dos">${barraOk(tc, filasDet.reduce((t, r) => t + r.ob, 0), tr)}</div>` : '')}
+              ${kpi('bad', 'warn', 'No cumple', tn)}
+            </div></section>
+          <section class="panel"><div class="p-head"><i class="k-ico az">${svg('pin', 18)}</i><div><h2>Puntos de venta</h2><p>Primero los que tienen más góndolas que no cumplen. En ámbar, las que cumplen con observaciones.</p></div></div>
+            ${filasDet.length ? filasDet.map((r) => `<div class="pdv-row ir det-l" data-det="${esc(r.q)}" role="button" tabindex="0"><div class="pdv-n"><b>${esc(r.q)}</b><small>${esc(cadDe[r.q] || 'Sin cadena')} · ${r.n} relevamiento${r.n === 1 ? '' : 's'}${r.ea ? ` · acordados encontrados ${r.ea.ok} de ${r.ea.tot}` : ''}</small></div><div class="k-bar dos">${barraOk(r.cc, r.ob, r.rc)}<b class="bad" style="width:${r.rc ? (r.nn / r.rc) * 100 : 0}%"></b></div><div class="pdv-p ${r.rc ? '' : 'mut'}">${r.rc ? pct(r.cc, r.rc) + '%' : '–'}<small>${r.rc ? `${r.cc} de ${r.rc}` : 'Sin relevar'}</small></div></div>`).join('') : '<div class="empty">Ningún punto de venta con esa búsqueda.</div>'}</section>`;
+    const secDet = !detNombre ? secDetTodos : `<section><h1>Detalle de punto de venta</h1><p class="sub">Resultados, fotos y evidencias de cada visita.</p>
+            ${filtroDet}
             <div class="k-grid k4">
               ${kpi('az', 'foto', 'Relevamientos', VD.length)}
               ${kpi('ok', 'cumple', 'Cumplimiento', dpc === null ? '–' : dpc + '%', dpc === null ? '' : `<div class="k-bar"><b class="ok" style="width:${dpc}%"></b></div>`)}
@@ -1055,13 +1106,13 @@
 
     // ── Espacios: resultado por tipo de espacio ──
     const espDe = C.TIPOS.map((t) => { const it = V.filter((v) => mismoEsp(v.tipo, t.nombre)); const rc = it.filter((v) => resDe(v)).length;
-      return { t, n: it.length, c: cnt(it, 'cumple'), rc, pc: pct(cnt(it, 'cumple'), rc), marcas: C.MARCAS.map((m) => [m, it.filter((v) => v.marca === m).length]).filter((q) => q[1]) }; });
+      return { t, n: it.length, c: cnt(it, 'cumple'), ob: it.filter(conObs).length, rc, pc: pct(cnt(it, 'cumple'), rc), marcas: C.MARCAS.map((m) => [m, it.filter((v) => v.marca === m).length]).filter((q) => q[1]) }; });
     const secEsp = `<section><h1>Espacios</h1><p class="sub">Cumplimiento por tipo de espacio y marcas relevadas en cada uno. El porcentaje indica qué parte de las góndolas relevadas cumple ${C.CRITERIO_CUMPLIMIENTO === 'presencia' ? '(el espacio acordado se encontró en su lugar)' : '(todas sus respuestas favorables)'}.</p>
             <div class="filt">${buscador}${multiPdv()}${select('marca', 'Marca', opt('marca'))}</div></section>
           <section class="panel"><div class="esp-g">${espDe.map((e) => `<div class="esp ${e.n ? '' : 'vacio'}"><div class="esp-h"><b>${esc(e.t.nombre)}</b><em class="${(e.pc === null ? 'mut' : 'ok')}">${e.pc === null ? '–' : e.pc + '%'}</em></div>
               <small>${e.n} relevamiento${e.n === 1 ? '' : 's'}</small>
-              <div class="esp-bar" role="img" aria-label="${e.pc === null ? 'Sin resultados' : e.pc + '% cumple'}"><i class="${(e.pc === null ? 'mut' : 'ok')}" style="width:${e.pc || 0}%"></i></div>
-              <div class="esp-leg">${e.pc === null ? '<span>Sin resultados todavía</span>' : `<span><b class="${(e.pc === null ? 'mut' : 'ok')}">${e.pc}%</b> cumple</span><span>${e.c} de ${e.rc} góndolas</span>`}</div>
+              <div class="esp-bar" role="img" aria-label="${e.pc === null ? 'Sin resultados' : e.pc + '% cumple'}"><i class="ok" style="width:${e.rc ? ((e.c - e.ob) / e.rc) * 100 : 0}%"></i><i class="warn" style="width:${e.rc ? (e.ob / e.rc) * 100 : 0}%"></i></div>
+              <div class="esp-leg">${e.pc === null ? '<span>Sin resultados todavía</span>' : `<span><b class="${(e.pc === null ? 'mut' : 'ok')}">${e.pc}%</b> cumple</span><span>${e.c} de ${e.rc} góndolas${e.ob ? ` · ${e.ob} con observaciones` : ''}</span>`}</div>
               <div class="chips">${e.marcas.length ? e.marcas.map(([m, k]) => `<span class="chip gry">${esc(verM(m))} · ${k}</span>`).join('') : '<span class="mut-t">Sin relevar</span>'}</div>
               ${e.n ? `<button class="btn-o" data-esp="${esc(e.t.nombre)}">Ver evidencias</button>` : ''}</div>`).join('')}</div></section>`;
 
@@ -1088,7 +1139,7 @@
         ${colGrupos.filter((x) => x.ac !== null).map((x) => `<div class="col-res"><b>${esc(x.e)}</b><div class="k-bar"><b class="ok" style="width:${pct(x.en, x.ac) || 0}%"></b></div><span><b>${x.en}</b> de ${x.ac}<em>${pct(x.en, x.ac)}%</em></span></div>`).join('')}</section>` : '';
     const panelCol = (x) => `<section class="panel"><div class="p-head"><i class="k-ico az">${svg('cmp', 18)}</i><div><h2>${esc(x.e)}</h2><p>${x.ac === null ? x.it.length + ' relevamiento' + (x.it.length === 1 ? '' : 's') : x.en + ' de ' + x.ac + ' espacios acordados presentes'}${x.pc === null ? '' : ' · ' + x.pc + '% cumple'}${x.g ? ' · ' + [...x.g.tipos].map(esc).join(', ') : ''}</p></div></div>
         ${x.g ? `<div class="col-pl">${x.g.planos.map((p) => `<button type="button" class="col-img" data-colimg="${esc(p.url)}"><img src="${esc(p.url)}" alt="Planograma ideal ${esc(x.e)}" loading="lazy"><small>Planograma ideal</small></button>`).join('')}</div>` : ''}
-        ${x.it.length ? (() => { const fl = x.it.filter((v) => !state.colRes || resDe(v) === state.colRes); return `<details class="col-det" ${state.colRes && fl.length ? 'open' : ''}><summary>${state.colRes ? `Ver los ${fl.length} que ${state.colRes === 'cumple' ? 'cumplen' : 'no cumplen'} (de ${x.it.length})` : `Ver el detalle (${x.it.length})`}</summary>` + (fl.length ? fl : []).map((v) => `<div class="pdv-row ir" data-g="${esc(v.id)}"><div class="pdv-n"><b>${esc(v.pdv)}</b><small>${esc(verM(v.marca || ''))} · ${esc(v.tipo)} · ${fmtFecha(v.ts)}</small></div><div class="pdv-p ${resDe(v) === 'cumple' ? 'ok' : resDe(v) ? 'bad' : 'mut'}">${resDe(v) ? esc(criterioDe(resDe(v)).texto) : '–'}</div></div>`).join('') + (fl.length ? '' : '<div class="empty">Ninguno con ese resultado.</div>') + '</details>'; })() : '<div class="empty">Todavía no hay relevamientos de esta colaboración.</div>'}</section>`;
+        ${x.it.length ? (() => { const fl = x.it.filter((v) => !state.colRes || resDe(v) === state.colRes); return `<details class="col-det" ${state.colRes && fl.length ? 'open' : ''}><summary>${state.colRes ? `Ver los ${fl.length} que ${state.colRes === 'cumple' ? 'cumplen' : 'no cumplen'} (de ${x.it.length})` : `Ver el detalle (${x.it.length})`}</summary>` + (fl.length ? fl : []).map((v) => `<div class="pdv-row ir" data-g="${esc(v.id)}"><div class="pdv-n"><b>${esc(v.pdv)}</b><small>${esc(verM(v.marca || ''))} · ${esc(v.tipo)} · ${fmtFecha(v.ts)}</small></div><div class="pdv-p ${claseRes(v)}">${esc(textoRes(v))}</div></div>`).join('') + (fl.length ? '' : '<div class="empty">Ninguno con ese resultado.</div>') + '</details>'; })() : '<div class="empty">Todavía no hay relevamientos de esta colaboración.</div>'}</section>`;
     const secCol = `<section><h1>Colaboraciones</h1><p class="sub">Espacios que comparten dos o más marcas (por ejemplo Bauducco + Fini): planograma ideal y relevamientos hechos con esa colaboración.</p>
             <div class="filt">${buscador}${multiPdv()}${select('marca', 'Marca', opt('marca'))}</div>
             <div class="seg sm" style="margin:2px 0 12px">${[['', 'Todos', colV.length], ['cumple', 'Cumple', cnt(colV, 'cumple')], ['no_cumple', 'No cumple', cnt(colV, 'no_cumple')]].map(([v, t, n]) => `<button class="seg-b ${(state.colRes || '') === v ? 'on' : ''}" data-colres="${v}">${t} · ${n}</button>`).join('')}</div>
@@ -1134,12 +1185,13 @@
     document.getElementById('h-adel').onclick = () => history.forward();
     $app.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => { if ((state.vista || 'resumen') !== b.dataset.v) navegar(() => { state.vista = b.dataset.v; }); });
     $app.querySelectorAll('[data-det]').forEach((b) => b.onclick = () => navegar(() => { state.det = b.dataset.det; state.vista = 'det'; state.cadena = ''; }));
+    $app.querySelectorAll('[data-det][tabindex]').forEach((b) => b.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } });
     $app.querySelectorAll('[data-esp]').forEach((b) => b.onclick = () => navegar(() => { filtrosDe('ev').tipo = b.dataset.esp; state.vista = 'ev'; }));
     const ds = document.getElementById('detsel'); if (ds) ds.onchange = () => { state.det = ds.value; pintarTablero(); };
     $app.querySelectorAll('[data-g]').forEach((b) => b.onclick = () => {
       const x = agrupar(todas).find((v) => v.fotos.some((p) => p.id === b.dataset.g)); if (!x) return;
       const refs = tipoDe(x.tipo) ? planosDe(x.pdv, x.marca, tipoDe(x.tipo).id) : [];
-      lightbox([...(refs[0] ? [{ url: refs[0].url, caption: 'Planograma ideal', fijo: true }] : []), ...x.fotos.map((p, i) => ({ url: p.url, caption: `Foto auditada${x.fotos.length > 1 ? ` ${i + 1} de ${x.fotos.length}` : ''} · ${fmtFecha(p.ts)}`, tags: i === 0 ? tags(x) : '' }))], '', true);
+      lightbox([...(refs[0] ? [{ url: refs[0].url, caption: 'Planograma ideal', fijo: true }] : []), ...x.fotos.map((p, i) => ({ url: p.url, caption: `Foto auditada${x.fotos.length > 1 ? ` ${i + 1} de ${x.fotos.length}` : ''} · ${fmtFecha(p.ts)}`, tags: i === 0 ? (esAdic(x) ? '<span class="adic-tag">Espacio adicional auditado</span> ' : '') + tags(x) : '' }))], '', true);
     });
     $app.querySelectorAll('[data-eares]').forEach((b) => b.onclick = () => { state.eaRes = b.dataset.eares; pintarTablero(); });
     $app.querySelectorAll('[data-colres]').forEach((b) => b.onclick = () => { state.colRes = b.dataset.colres; pintarTablero(); });
@@ -1177,7 +1229,7 @@
     });
     if (document.getElementById('prev')) document.getElementById('prev').onclick = () => ir(-1);
     if (document.getElementById('next')) document.getElementById('next').onclick = () => ir(1);
-    document.getElementById('salir').onclick = () => { localStorage.removeItem('pin-tablero'); sessionStorage.removeItem('pin-tablero'); location.reload(); };
+    document.getElementById('salir').onclick = () => { localStorage.removeItem('pin-tablero'); sessionStorage.removeItem('pin-tablero'); borrarPrevia(); location.reload(); };
   }
 
   // ═══════════ PLANOGRAMAS ═══════════
@@ -1306,15 +1358,16 @@
       .catch((e) => { state.planosListo = true; if (!previa) toast('Sin conexión con Drive: ' + e.message); });
     const conPdvs = (vista) => async (pin) => {
       if (pagina === 'tablero' && !state.datos && !$app.querySelector('.pin-wrap')) $app.innerHTML = cargador('Cargando, aguarde un momento...');
+      const fotos = pagina === 'tablero' ? S.todasLasFotos(pin) : null; if (fotos) fotos.catch(() => {});   // se piden a la vez que los puntos de venta: cada llamada al script tarda
       try { state.pdvs = await S.puntosDeVenta(pin); } catch (e) { state.pdvs = state.pdvs || []; }   // si falla, se conservan los de la ultima vez
-      await state.planosP; return vista(pin);
+      await state.planosP; return vista(pin, fotos);
     };
     if (pagina === 'tablero') {
-      // Al recargar con la sesion abierta, se pinta de inmediato lo ultimo que se vio (copia de esta pestana) y queda borroso mientras llegan los datos nuevos.
+      // Con la sesion abierta, se pinta de inmediato lo ultimo que se vio mientras llegan los datos nuevos.
       try {
-        const c = JSON.parse(sessionStorage.getItem('tablero-previa') || 'null');
-        if (c && c.d && (localStorage.getItem('pin-tablero') || sessionStorage.getItem('pin-tablero'))) { state.datos = c.d; state.pdvs = c.p || []; restaurarSeccion(); state.vistaPrevia = true; pintarTablero(); }
-      } catch (e) { state.datos = null; state.vistaPrevia = false; }
+        const c = !state.datos && leerPrevia();
+        if (c) { state.datos = c.d; state.pdvs = c.p || []; S.notas = c.n || []; state.previaTs = c.t; restaurarSeccion(); state.vistaPrevia = true; pintarTablero(); }
+      } catch (e) { state.datos = null; state.vistaPrevia = false; borrarPrevia(); }
       conPin(conPdvs(vistaTablero), 'tablero');
     }
     else if (pagina === 'admin') conPin(conPdvs(vistaPlanogramas), 'admin');

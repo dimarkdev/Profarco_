@@ -211,9 +211,10 @@ function doPost(e) {
     // Tablero del cliente: acepta la clave del tablero o la de administracion.
     if (b.action === 'pdvs') {   // incluye los espacios de cada punto de venta: admin muestra solo esos al cargar planogramas
       if (!chequeo_(tableroOk_(b.pin))) return json_({ ok: false, error: 'Clave incorrecta' });
-      const base = esperados_(), nuevo = aplicarNuevoRelevamiento_(Object.assign({}, base));
+      // El tablero cuenta lo que dice la planilla "Espacios por punto de venta"; la lista NUEVO_RELEVAMIENTO solo aplica a la app de relevadores (login).
+      const base = esperados_();
       return json_({ ok: true, pdvs: filas_('Puntos de venta').filter(function (x) { return activo_(x[3]); }).map(function (x) {
-        const o = pdvObj_(x), k = clavePdv_(o.nombre); o.esperados = (nuevo[k] && nuevo[k].length ? nuevo[k] : base[k]) || []; return o;
+        const o = pdvObj_(x); o.esperados = base[clavePdv_(o.nombre)] || []; return o;
       }) });
     }
     if (b.action === 'pin' && b.ambito !== 'admin') return chequeo_(tableroOk_(b.pin)) ? json_({ ok: true }) : json_({ ok: false, error: 'Clave incorrecta' });
