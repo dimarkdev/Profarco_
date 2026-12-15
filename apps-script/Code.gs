@@ -181,6 +181,31 @@ function planos_() {
   return p;
 }
 
+// ── Registro de accesos al tablero: planilla "Accesos" en 03_Maestros (se crea sola la primera vez). ──
+// Nunca debe romper el tablero: todo va dentro de try/catch. Un ingreso repetido del mismo dispositivo se anota una vez cada 30 min
+// (el tablero verifica la clave en cada apertura); los intentos fallidos y bloqueos se anotan siempre.
+// No se guarda la IP (Apps Script no la entrega) ni la clave escrita.
+function registrarAcceso_(b, resultado) {
+  try {
+    const ua = String(b.ua || '').slice(0, 300);
+    if (resultado.indexOf('Ingreso') === 0) {
+      const k = 'acc_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, resultado + '|' + ua)).slice(0, 20);
+      const c = CacheService.getScriptCache();
+      if (c.get(k)) return;
+      c.put(k, '1', 1800);
+    }
+    let id = prop_('ACCESOS_ID');
+    if (!id) {
+      const ss = SpreadsheetApp.create('Accesos');
+      ss.getSheets()[0].appendRow(['Fecha y hora', 'Resultado', 'Pagina', 'Zona horaria', 'Pantalla', 'Idioma', 'Dispositivo (navegador)']);
+      const f = DriveApp.getFileById(ss.getId());
+      carpeta_(MAESTROS).addFile(f); DriveApp.getRootFolder().removeFile(f);
+      id = ss.getId(); PropertiesService.getScriptProperties().setProperty('ACCESOS_ID', id);
+    }
+    SpreadsheetApp.openById(id).getSheets()[0].appendRow([Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'), resultado, String(b.pag || '').slice(0, 80), String(b.tz || '').slice(0, 60), String(b.pant || '').slice(0, 20), String(b.leng || '').slice(0, 20), ua]);
+  } catch (err) { /* el registro de accesos nunca interrumpe el ingreso */ }
+}
+
 function doGet(e) {
   try {
     if (!tokenOk_(e.parameter.token)) return json_({ ok: false, error: 'Token incorrecto' });
@@ -206,7 +231,10 @@ function doPost(e) {
     if (b.action === 'foto') return json_({ ok: true, id: guardarFoto_(b) });
     if (b.action === 'nota') { guardarNota_(b); return json_({ ok: true }); }
 
-    if (bloqueado_()) return json_({ ok: false, error: 'Demasiados intentos. Espera unos minutos.' });
+    if (bloqueado_()) {
+      if (b.action === 'pin' && b.ambito !== 'admin') registrarAcceso_(b, 'Bloqueado por intentos');
+      return json_({ ok: false, error: 'Demasiados intentos. Espera unos minutos.' });
+    }
 
     // Tablero del cliente: acepta la clave del tablero o la de administracion.
     if (b.action === 'pdvs') {   // incluye los espacios de cada punto de venta: admin muestra solo esos al cargar planogramas
@@ -217,7 +245,11 @@ function doPost(e) {
         const o = pdvObj_(x); o.esperados = base[clavePdv_(o.nombre)] || []; return o;
       }) });
     }
-    if (b.action === 'pin' && b.ambito !== 'admin') return chequeo_(tableroOk_(b.pin)) ? json_({ ok: true }) : json_({ ok: false, error: 'Clave incorrecta' });
+    if (b.action === 'pin' && b.ambito !== 'admin') {
+      const ok = chequeo_(tableroOk_(b.pin));
+      registrarAcceso_(b, ok ? (pinOk_(b.pin) ? 'Ingreso (clave de administracion)' : 'Ingreso') : 'Clave incorrecta');
+      return ok ? json_({ ok: true }) : json_({ ok: false, error: 'Clave incorrecta' });
+    }
     if (b.action === 'fotos') return chequeo_(tableroOk_(b.pin)) ? json_({ ok: true, fotos: listarFotos_().fotos, notas: listarFotos_().notas }) : json_({ ok: false, error: 'Clave incorrecta' });
 
     // Lo siguiente (planogramas) es solo de administracion.

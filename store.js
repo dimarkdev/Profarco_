@@ -108,7 +108,12 @@
     // ambito 'tablero' (clave del cliente) o 'admin' (planogramas, solo nosotros).
     async verificarPin(pin, ambito) {
       if (REMOTO) {
-        try { await post({ action: 'pin', pin, ambito }); return true; } catch (e) {
+        try {
+          // Datos del dispositivo para el registro de accesos del tablero (sin IP ni clave).
+          let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (x) { /* sin dato */ }
+          await post({ action: 'pin', pin, ambito, ua: navigator.userAgent, tz, pant: screen.width + 'x' + screen.height, leng: navigator.language, pag: location.pathname });
+          return true;
+        } catch (e) {
           if (/(Clave|PIN) incorrect/.test(e.message)) return false;
           // Sin señal o servidor caido no es una clave mala: no se olvida la sesion ni lo ultimo que se vio.
           throw /Demasiados/.test(e.message) ? e : new Error('Sin conexión con Drive. Intenta de nuevo.');
