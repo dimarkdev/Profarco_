@@ -7,7 +7,7 @@
 //                            "Puntos de venta" (Punto de venta, Cadena, Ciudad, Activo, CI supervisor)
 //                            "Registro de fotos" (una fila por foto; de aqui lee el tablero)
 //
-// Propiedades del script (Configuracion del proyecto): TOKEN, ADMIN_PIN (planogramas) y TABLERO_PIN (clave del cliente).
+// Propiedades del script (Configuracion del proyecto): TOKEN, ADMIN_PIN (planogramas), TABLERO_PIN (clave del cliente) y TABLERO_PIN_INTERNO (clave del tablero para uso interno, opcional).
 
 // Carpeta raiz del proyecto en Drive ("Relevamiento Profarco 2026"). Las subcarpetas se buscan por nombre dentro de ella.
 const CARPETA_RAIZ = '11-xkZ9cOnK5dv0DSWYy9KEPK95wjq9Q1';
@@ -66,7 +66,8 @@ function digitos_(s) { return String(s || '').replace(/\D/g, ''); }
 function sub_(padre, nombre) { const it = padre.getFoldersByName(nombre); return it.hasNext() ? it.next() : padre.createFolder(nombre); }
 function tokenOk_(t) { return !!prop_('TOKEN') && t === prop_('TOKEN'); }
 function pinOk_(p) { return !!prop_('ADMIN_PIN') && String(p) === prop_('ADMIN_PIN'); }
-function tableroOk_(p) { return pinOk_(p) || (!!prop_('TABLERO_PIN') && String(p) === prop_('TABLERO_PIN')); }
+function internoOk_(p) { return !!prop_('TABLERO_PIN_INTERNO') && String(p) === prop_('TABLERO_PIN_INTERNO'); }   // clave del tablero para uso interno (+MARKA): se distingue de la del cliente en Accesos
+function tableroOk_(p) { return pinOk_(p) || internoOk_(p) || (!!prop_('TABLERO_PIN') && String(p) === prop_('TABLERO_PIN')); }
 // Limite de intentos: tras MAX_FALLOS claves incorrectas se bloquean las claves (tablero y admin) por BLOQUEO_SEG segundos.
 const MAX_FALLOS = 5;
 const BLOQUEO_SEG = 600;
@@ -251,7 +252,7 @@ function doPost(e) {
     }
     if (b.action === 'pin' && b.ambito !== 'admin') {
       const ok = chequeo_(tableroOk_(b.pin));
-      registrarAcceso_(b, ok ? (pinOk_(b.pin) ? 'Ingreso (clave de administracion)' : 'Ingreso') : 'Clave incorrecta');
+      registrarAcceso_(b, ok ? (pinOk_(b.pin) ? 'Ingreso (clave de administracion)' : internoOk_(b.pin) ? 'Ingreso (clave interna)' : 'Ingreso (cliente)') : 'Clave incorrecta');
       return ok ? json_({ ok: true }) : json_({ ok: false, error: 'Clave incorrecta' });
     }
     if (b.action === 'fotos') return chequeo_(tableroOk_(b.pin)) ? json_({ ok: true, fotos: listarFotos_().fotos, notas: listarFotos_().notas }) : json_({ ok: false, error: 'Clave incorrecta' });
