@@ -594,7 +594,7 @@
   // ═══════════ Administracion: acceso con PIN ═══════════
   async function conPin(siguiente, ambito) {
     const clave = 'pin-' + ambito;
-    const valida = async (p) => { try { return await S.verificarPin(p, ambito); } catch (e) { toast(e.message); return null; } };  // null: bloqueado por intentos
+    const valida = async (p, manual) => { try { return await S.verificarPin(p, ambito, manual); } catch (e) { toast(e.message); return null; } };  // null: bloqueado por intentos
     // 'Recordarme en este dispositivo' usa localStorage y vence a los 25 dias (una clave guardada antes de este control empieza a contar desde hoy).
     const VENCE = 25 * 24 * 3600 * 1000;
     try {
@@ -657,7 +657,7 @@
       if (document.body.classList.contains('pin-carga')) return;   // ya esta cargando: ignora toques repetidos
       const pin = document.getElementById('pin').value;
       cargando(true);
-      const ok = await valida(pin);
+      const ok = await valida(pin, true);
       if (ok) {
         const rec = document.getElementById('rec').checked;
         (rec ? localStorage : sessionStorage).setItem(clave, pin);

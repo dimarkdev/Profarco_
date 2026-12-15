@@ -106,12 +106,12 @@
       return (await post({ action: 'pdvs', pin })).pdvs;
     },
     // ambito 'tablero' (clave del cliente) o 'admin' (planogramas, solo nosotros).
-    async verificarPin(pin, ambito) {
+    async verificarPin(pin, ambito, manual) {
       if (REMOTO) {
         try {
           // Datos del dispositivo para el registro de accesos del tablero (sin IP ni clave).
           let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (x) { /* sin dato */ }
-          await post({ action: 'pin', pin, ambito, ua: navigator.userAgent, tz, pant: screen.width + 'x' + screen.height, leng: navigator.language, pag: location.pathname });
+          await post({ action: 'pin', pin, ambito, ua: navigator.userAgent, tz, pant: screen.width + 'x' + screen.height, leng: navigator.language, pag: location.pathname, manual: !!manual });
           return true;
         } catch (e) {
           if (/(Clave|PIN) incorrect/.test(e.message)) return false;

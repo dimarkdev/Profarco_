@@ -188,7 +188,7 @@ function planos_() {
 function registrarAcceso_(b, resultado) {
   try {
     const ua = String(b.ua || '').slice(0, 300);
-    if (resultado.indexOf('Ingreso') === 0) {
+    if (resultado.indexOf('Ingreso') === 0 && !b.manual) {   // solo se agrupan las aperturas con clave guardada; escribir la clave se anota siempre
       const k = 'acc_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, resultado + '|' + ua)).slice(0, 20);
       const c = CacheService.getScriptCache();
       if (c.get(k)) return;
@@ -198,12 +198,16 @@ function registrarAcceso_(b, resultado) {
     if (!id) {
       const ss = SpreadsheetApp.create('Accesos');
       ss.getSheets()[0].appendRow(['Fecha y hora', 'Resultado', 'Pagina', 'Zona horaria', 'Pantalla', 'Idioma', 'Dispositivo (navegador)']);
-      const f = DriveApp.getFileById(ss.getId());
-      carpeta_(MAESTROS).addFile(f); DriveApp.getRootFolder().removeFile(f);
-      id = ss.getId(); PropertiesService.getScriptProperties().setProperty('ACCESOS_ID', id);
+      id = ss.getId(); PropertiesService.getScriptProperties().setProperty('ACCESOS_ID', id);   // se guarda ya, para no crear planillas repetidas si falla el movimiento
+      try { const f = DriveApp.getFileById(id); carpeta_(MAESTROS).addFile(f); DriveApp.getRootFolder().removeFile(f); } catch (e2) { Logger.log('No se pudo mover Accesos a 03_Maestros: ' + e2); }
     }
     SpreadsheetApp.openById(id).getSheets()[0].appendRow([Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'), resultado, String(b.pag || '').slice(0, 80), String(b.tz || '').slice(0, 60), String(b.pant || '').slice(0, 20), String(b.leng || '').slice(0, 20), ua]);
-  } catch (err) { /* el registro de accesos nunca interrumpe el ingreso */ }
+  } catch (err) { Logger.log('Registro de accesos: ' + err); if (b._prueba) throw err; }   // nunca interrumpe el ingreso (salvo en la prueba manual)
+}
+// Prueba manual: elegila en el editor de Apps Script y pulsa Ejecutar. Autoriza los permisos nuevos y muestra el error, si lo hay.
+function probarAcceso() {
+  registrarAcceso_({ ua: 'Prueba manual desde el editor', pag: '/prueba', tz: Session.getScriptTimeZone(), _prueba: true }, 'Prueba manual');
+  Logger.log('Listo. Planilla Accesos: ' + SpreadsheetApp.openById(prop_('ACCESOS_ID')).getUrl());
 }
 
 function doGet(e) {
