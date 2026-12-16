@@ -752,7 +752,8 @@
     if (window.L) return Promise.resolve();
     return new Promise((ok, mal) => {
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(l);
-      const sc = document.createElement('script'); sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; sc.onload = ok; sc.onerror = () => mal(new Error('No se pudo cargar el mapa')); document.head.appendChild(sc);
+      const cargar = (src, luego) => { const sc = document.createElement('script'); sc.src = src; sc.onload = luego; sc.onerror = () => mal(new Error('No se pudo cargar el mapa')); document.head.appendChild(sc); };
+      cargar('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', () => cargar('https://unpkg.com/topojson-client@3.1.0/dist/topojson-client.min.js', ok));
     });
   }
   async function dibujarMapaCalor(D) {
@@ -761,7 +762,11 @@
     if (!document.getElementById('mapa-calor')) return;   // se cambió de pestaña mientras cargaba
     if (mapaCalor) { try { mapaCalor.remove(); } catch (e) { /* ya no existe */ } }
     const m = mapaCalor = window.L.map(caja).setView([-25.33, -57.5], 10);
-    window.L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 18, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }).addTo(m);
+    // Fondo: contorno de los departamentos de Paraguay (sin servicio de mapas con clave).
+    try {
+      const topo = await (await fetch('https://cdn.jsdelivr.net/npm/datamaps@0.5.10/src/js/data/pry.topo.json')).json();
+      window.L.geoJSON(window.topojson.feature(topo, topo.objects.pry), { style: { color: '#9aa7b5', weight: 1.2, fillColor: '#ffffff', fillOpacity: 1 }, interactive: false }).addTo(m);
+    } catch (e) { /* sin contorno: se dibujan solo los círculos */ }
     D.filter((x) => x.la !== null).sort((a, b) => b.t - a.t).forEach((x) => {
       window.L.circleMarker([x.la, x.lo], { radius: 7 + Math.sqrt(x.t) * 1.8, fillColor: 'rgb(' + colorCalor(x.p) + ')', fillOpacity: .8, color: '#fff', weight: 2 }).addTo(m)
         .bindTooltip(x.c + ' ' + x.n + '/' + x.t, { permanent: true, direction: 'top', className: 'lb-calor', offset: [0, -4] })
@@ -1188,7 +1193,7 @@
     const DM = vista === 'mapa' ? datosMapaCalor(todas, state.pdvs) : [], TM = DM.reduce((a, x) => a + x.t, 0), NM = DM.reduce((a, x) => a + x.n, 0);
     const secMapa = `<section><h1>Mapa de calor</h1><p class="sub">Uso interno · Espacios no encontrados por ciudad (último registro de cada punto de venta, marca y espacio). No depende de los filtros ni del período.</p>
       <div class="k-grid k3">${kpi('az', 'grid', 'Espacios relevados', TM)}${kpi('az', 'pin', 'No encontrados', NM)}${kpi('az', 'cmp', 'Del total', (TM ? (100 * NM / TM).toFixed(1) : '0') + '%')}</div></section>
-      <section class="panel"><div id="mapa-calor" style="height:560px;border-radius:10px"></div><p class="sub" style="margin-top:8px">Tamaño del círculo: cantidad de espacios. Color: % no encontrado (de crema a rojo oscuro, 33% o más).</p></section>
+      <section class="panel"><div id="mapa-calor" style="height:560px;border-radius:10px;background:#e8eef4"></div><p class="sub" style="margin-top:8px">Tamaño del círculo: cantidad de espacios. Color: % no encontrado (de crema a rojo oscuro, 33% o más). Se puede acercar y alejar para ver todo Paraguay.</p></section>
       <section class="panel"><table style="width:100%;border-collapse:collapse"><tr style="text-align:left"><th>Ciudad</th><th style="text-align:right">Había</th><th style="text-align:right">No encontrados</th><th style="text-align:right">%</th></tr>${DM.map((x) => { const c = colorCalor(x.p), osc = (c[0] * .3 + c[1] * .59 + c[2] * .11) < 140; return `<tr style="border-top:1px solid #e6e9ef"><td style="padding:6px 4px">${esc(x.c)}</td><td style="text-align:right">${x.t}</td><td style="text-align:right">${x.n}</td><td style="text-align:right"><span style="display:inline-block;min-width:54px;text-align:center;padding:2px 8px;border-radius:6px;font-weight:600;background:rgb(${c});color:${osc ? '#fff' : '#1d2433'}">${Math.round(x.p)}%</span></td></tr>`; }).join('')}</table></section>`;
     $app.innerHTML = `<div class="dash-app">
       <aside class="side"><div class="side-brand"><img src="img/logo-masmarka.png" alt="+MARKA"><small>Tablero operativo</small></div>
