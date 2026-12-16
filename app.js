@@ -762,10 +762,11 @@
     if (!document.getElementById('mapa-calor')) return;   // se cambió de pestaña mientras cargaba
     if (mapaCalor) { try { mapaCalor.remove(); } catch (e) { /* ya no existe */ } }
     const m = mapaCalor = window.L.map(caja).setView([-25.33, -57.5], 10);
-    // Fondo: contorno de los departamentos de Paraguay (sin servicio de mapas con clave).
+    // Fondo: mapa real de OpenStreetMap (gratuito, sin clave; desde el sitio publicado, que envía el origen) con el contorno de los departamentos encima.
+    window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(m);
     try {
       const topo = await (await fetch('https://cdn.jsdelivr.net/npm/datamaps@0.5.10/src/js/data/pry.topo.json')).json();
-      window.L.geoJSON(window.topojson.feature(topo, topo.objects.pry), { style: (f) => ({ color: '#475569', weight: 2, fillColor: f.properties.name === 'Asunción' ? '#e2e8f0' : '#f4f6f9', fillOpacity: 1 }), interactive: false,
+      window.L.geoJSON(window.topojson.feature(topo, topo.objects.pry), { style: (f) => ({ color: '#334155', weight: 2, fillOpacity: 0, dashArray: '6 4' }), interactive: false,
         onEachFeature: (f, l) => { if (f.properties.name !== 'Asunción') l.bindTooltip(f.properties.name, { permanent: true, direction: 'center', className: 'lb-depto', interactive: false }); } }).addTo(m);
     } catch (e) { /* sin contorno: se dibujan solo los círculos */ }
     D.filter((x) => x.la !== null).sort((a, b) => b.t - a.t).forEach((x) => {

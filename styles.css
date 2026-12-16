@@ -839,5 +839,5 @@ details.ec2 { margin-left: 18px; }
 
 .leaflet-tooltip.lb-calor { background: none; border: 0; box-shadow: none; font-size: 11px; font-weight: 600; color: #1d2433; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; padding: 0; }
 .leaflet-tooltip.lb-calor:before { display: none; }
-.leaflet-tooltip.lb-depto { background: none; border: 0; box-shadow: none; padding: 0; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #94a3b8; pointer-events: none; }
+.leaflet-tooltip.lb-depto { background: none; border: 0; box-shadow: none; padding: 0; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #475569; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; opacity: .75; pointer-events: none; }
 .leaflet-tooltip.lb-depto:before { display: none; }
