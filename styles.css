@@ -841,3 +841,6 @@ details.ec2 { margin-left: 18px; }
 .leaflet-tooltip.lb-calor:before { display: none; }
 .leaflet-tooltip.lb-depto { background: none; border: 0; box-shadow: none; padding: 0; font-size: 12px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: #475569; text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff; opacity: .75; pointer-events: none; }
 .leaflet-tooltip.lb-depto:before { display: none; }
+#mapa-calor, #mapa-calor:focus, #mapa-calor *:focus, #mapa-calor path.leaflet-interactive:focus { outline: none !important; }
+#mapa-calor path.leaflet-interactive { -webkit-tap-highlight-color: transparent; }
+.leaflet-tooltip.tt-calor { font-size: 12px; line-height: 1.35; padding: 6px 9px; border-radius: 8px; border: 0; box-shadow: 0 2px 8px #0003; }
