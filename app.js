@@ -730,9 +730,48 @@
     pintarTablero(); window.scrollTo(0, 0);
   });
 
+  // ═══════════ Mapa de calor (solo con la clave interna o de administración) ═══════════
+  // Espacios no encontrados por ciudad: de cada punto de venta, marca y espacio cuenta el último registro; "no encontrado" = marca contratada ausente.
+  const COORD_CIUDAD = { 'ypacarai': [-25.4094, -57.2886], 'ypane': [-25.4469, -57.5267], 'aregua': [-25.3119, -57.3856], 'san antonio': [-25.4106, -57.5486], 'luque': [-25.2675, -57.4872], 'nemby': [-25.3950, -57.5440], 'capiata': [-25.3550, -57.4450], 'fernando de la mora': [-25.3167, -57.5667], 'asuncion': [-25.2637, -57.5759], 'mariano roque alonso': [-25.2117, -57.5333], 'limpio': [-25.1667, -57.4833], 'lambare': [-25.3464, -57.6061], 'san lorenzo': [-25.3392, -57.5086], 'itaugua': [-25.3883, -57.3567], 'villeta': [-25.5083, -57.5575], 'ita': [-25.5000, -57.3667], 'j. augusto saldivar': [-25.4392, -57.4372], 'villa elisa': [-25.3667, -57.5917] };
+  const sinTilde = (t) => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase();
+  function datosMapaCalor(datos, pdvs) {
+    const claveP = (t) => sinTilde(t).replace(/[^a-z0-9]/g, '');
+    const ciudadDe = {}; (pdvs || []).forEach((p) => { ciudadDe[claveP(p.nombre)] = String(p.ciudad || '').trim(); });
+    const ult = {};
+    (datos || []).forEach((x) => { const k = [claveP(x.pdv), x.marca, String(x.tipo || '').replace(/^adicional:\s*/i, '')].join('|'); if (!ult[k] || x.ts >= ult[k].ts) ult[k] = x; });
+    const g = {};
+    Object.values(ult).forEach((x) => { const c = ciudadDe[claveP(x.pdv)] || 'Sin ciudad'; const e = g[c] || (g[c] = { c, t: 0, n: 0 }); e.t++; if ((x.criterios || []).includes('presente_no')) e.n++; });
+    return Object.values(g).map((e) => { const q = COORD_CIUDAD[sinTilde(e.c)]; return { ...e, p: e.t ? 100 * e.n / e.t : 0, la: q ? q[0] : null, lo: q ? q[1] : null }; }).sort((a, b) => b.p - a.p || b.t - a.t);
+  }
+  const colorCalor = (p) => {
+    const pt = [[0, [255, 243, 214]], [12, [246, 160, 77]], [22, [192, 57, 43]], [34, [123, 29, 29]]];
+    for (let i = 1; i < pt.length; i++) if (p <= pt[i][0] || i === pt.length - 1) { const [a, ca] = pt[i - 1], [b, cb] = pt[i], f = Math.min(1, Math.max(0, (p - a) / (b - a))); return ca.map((v, j) => Math.round(v + (cb[j] - v) * f)); }
+  };
+  let mapaCalor = null;
+  function cargarLeaflet() {
+    if (window.L) return Promise.resolve();
+    return new Promise((ok, mal) => {
+      const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(l);
+      const sc = document.createElement('script'); sc.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'; sc.onload = ok; sc.onerror = () => mal(new Error('No se pudo cargar el mapa')); document.head.appendChild(sc);
+    });
+  }
+  async function dibujarMapaCalor(D) {
+    const caja = document.getElementById('mapa-calor'); if (!caja) return;
+    try { await cargarLeaflet(); } catch (e) { caja.innerHTML = '<div class="empty">No se pudo cargar el mapa (se necesita conexión a internet).</div>'; return; }
+    if (!document.getElementById('mapa-calor')) return;   // se cambió de pestaña mientras cargaba
+    if (mapaCalor) { try { mapaCalor.remove(); } catch (e) { /* ya no existe */ } }
+    const m = mapaCalor = window.L.map(caja).setView([-25.33, -57.5], 10);
+    window.L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { maxZoom: 18, subdomains: 'abcd', attribution: '© OpenStreetMap © CARTO' }).addTo(m);
+    D.filter((x) => x.la !== null).sort((a, b) => b.t - a.t).forEach((x) => {
+      window.L.circleMarker([x.la, x.lo], { radius: 7 + Math.sqrt(x.t) * 1.8, fillColor: 'rgb(' + colorCalor(x.p) + ')', fillOpacity: .8, color: '#fff', weight: 2 }).addTo(m)
+        .bindTooltip(x.c + ' ' + x.n + '/' + x.t, { permanent: true, direction: 'top', className: 'lb-calor', offset: [0, -4] })
+        .bindPopup('<b>' + x.c + '</b><br>' + x.t + ' espacios<br>' + x.n + ' no encontrados (' + Math.round(x.p) + '%)');
+    });
+  }
+
   function pintarTablero() {
     document.body.classList.add('dash');
-    const vista = state.vista || 'resumen', f = filtrosDe(vista), todas = state.datos || [];
+    const vista = (state.vista === 'mapa' && !S.interno) ? 'resumen' : (state.vista || 'resumen'), f = filtrosDe(vista), todas = state.datos || [];
     const hoy = diaISO(Date.now());
     const opt = (k) => [...new Set(todas.map((x) => x[k]).filter(Boolean))].sort();
     // Buscador de texto libre: cada palabra debe aparecer en el punto de venta, cadena, marca, espacio, fecha o respuestas.
@@ -1146,15 +1185,21 @@
             <div class="k-grid k4">${kpi('az', 'cmp', 'Colaboraciones', colGrupos.length)}${colAc ? kpi('az', 'pin', 'Espacios acordados', colAc) : kpi('ok', 'foto', 'Relevamientos', colV.length)}${colAc ? kpi('ok', 'cumple', 'Espacio acordado presente', `${colEn} <small>de ${colAc}</small>`, `<div class="k-bar"><b class="ok" style="width:${pct(colEn, colAc)}%"></b></div>`) : ''}${kpi('ok', 'cumple', 'Cumplimiento', colPc === null ? '–' : colPc + '%', colPc === null ? '' : `<div class="k-bar"><b class="ok" style="width:${colPc}%"></b></div>`)}</div></section>
           ${resCol}${colGrupos.length ? colGrupos.map(panelCol).join('') : '<section class="panel"><div class="empty">Todavía no hay planogramas de colaboración cargados.</div></section>'}`;
 
+    const DM = vista === 'mapa' ? datosMapaCalor(todas, state.pdvs) : [], TM = DM.reduce((a, x) => a + x.t, 0), NM = DM.reduce((a, x) => a + x.n, 0);
+    const secMapa = `<section><h1>Mapa de calor</h1><p class="sub">Uso interno · Espacios no encontrados por ciudad (último registro de cada punto de venta, marca y espacio). No depende de los filtros ni del período.</p>
+      <div class="k-grid k3">${kpi('az', 'grid', 'Espacios relevados', TM)}${kpi('az', 'pin', 'No encontrados', NM)}${kpi('az', 'cmp', 'Del total', (TM ? (100 * NM / TM).toFixed(1) : '0') + '%')}</div></section>
+      <section class="panel"><div id="mapa-calor" style="height:560px;border-radius:10px"></div><p class="sub" style="margin-top:8px">Tamaño del círculo: cantidad de espacios. Color: % no encontrado (de crema a rojo oscuro, 33% o más).</p></section>
+      <section class="panel"><table style="width:100%;border-collapse:collapse"><tr style="text-align:left"><th>Ciudad</th><th style="text-align:right">Había</th><th style="text-align:right">No encontrados</th><th style="text-align:right">%</th></tr>${DM.map((x) => { const c = colorCalor(x.p), osc = (c[0] * .3 + c[1] * .59 + c[2] * .11) < 140; return `<tr style="border-top:1px solid #e6e9ef"><td style="padding:6px 4px">${esc(x.c)}</td><td style="text-align:right">${x.t}</td><td style="text-align:right">${x.n}</td><td style="text-align:right"><span style="display:inline-block;min-width:54px;text-align:center;padding:2px 8px;border-radius:6px;font-weight:600;background:rgb(${c});color:${osc ? '#fff' : '#1d2433'}">${Math.round(x.p)}%</span></td></tr>`; }).join('')}</table></section>`;
     $app.innerHTML = `<div class="dash-app">
       <aside class="side"><div class="side-brand"><img src="img/logo-masmarka.png" alt="+MARKA"><small>Tablero operativo</small></div>
-        <div class="side-sec">Principal</div>${nav('resumen', 'grid', 'Resumen')}${nav('eval', 'cmp', 'Evaluación')}${nav('esp', 'grid', 'Espacios')}${nav('col', 'cmp', 'Colaboraciones')}${nav('ev', 'img', 'Evidencias')}${nav('det', 'pin', 'Detalle de punto de venta')}
+        <div class="side-sec">Principal</div>${nav('resumen', 'grid', 'Resumen')}${nav('eval', 'cmp', 'Evaluación')}${nav('esp', 'grid', 'Espacios')}${nav('col', 'cmp', 'Colaboraciones')}${nav('ev', 'img', 'Evidencias')}${nav('det', 'pin', 'Detalle de punto de venta')}${S.interno ? `<div class="side-sec">Uso interno</div>${nav('mapa', 'pin', 'Mapa de calor')}` : ''}
         <div class="side-pie"><div class="side-user"><i class="pf"><img src="img/icono-profarco.png" alt="Profarco"></i><div><b>Profarco S.A.</b><small>Vista de cliente</small></div></div><button class="nav-b" id="salir">${svg('out', 19)}<span>Cerrar sesión</span></button></div></aside>
       <div class="main">
-        <header class="bar"><div class="bar-l"><button class="h-b" id="h-atras" aria-label="Volver" title="Volver" ${hist.n > 0 ? '' : 'disabled'}>←</button><button class="h-b" id="h-adel" aria-label="Avanzar" title="Avanzar" ${hist.n < hist.max ? '' : 'disabled'}>→</button><div class="crumb">Profarco <span>/</span> Principal <span>/</span> <b>${vista === 'eval' ? 'Evaluación' : vista === 'esp' ? 'Espacios' : vista === 'ev' ? 'Evidencias' : vista === 'det' ? 'Detalle de punto de venta' : 'Resumen'}</b></div></div>
+        <header class="bar"><div class="bar-l"><button class="h-b" id="h-atras" aria-label="Volver" title="Volver" ${hist.n > 0 ? '' : 'disabled'}>←</button><button class="h-b" id="h-adel" aria-label="Avanzar" title="Avanzar" ${hist.n < hist.max ? '' : 'disabled'}>→</button><div class="crumb">Profarco <span>/</span> Principal <span>/</span> <b>${vista === 'eval' ? 'Evaluación' : vista === 'esp' ? 'Espacios' : vista === 'ev' ? 'Evidencias' : vista === 'det' ? 'Detalle de punto de venta' : vista === 'mapa' ? 'Mapa de calor' : 'Resumen'}</b></div></div>
           <div class="bar-r"><div class="seg">${per('hoy', 'Hoy')}${per('mes', 'Este mes')}${per('todo', 'Todo')}</div>
 </div></header>
-        <div class="content">${vista === 'eval' ? secEval : vista === 'esp' ? secEsp : vista === 'col' ? secCol : vista === 'ev' ? secEv : vista === 'det' ? secDet : secResumen}</div></div></div>`;
+        <div class="content">${vista === 'eval' ? secEval : vista === 'esp' ? secEsp : vista === 'col' ? secCol : vista === 'ev' ? secEv : vista === 'det' ? secDet : vista === 'mapa' ? secMapa : secResumen}</div></div></div>`;
+    if (vista === 'mapa') dibujarMapaCalor(DM);
 
     $app.querySelectorAll('[data-f]').forEach((el) => el.onchange = () => { f[el.dataset.f] = el.value; if (el.dataset.f === 'desde' || el.dataset.f === 'hasta') f.periodo = ''; pintarTablero(); });
     $app.querySelectorAll('.f-multi').forEach((box) => {

@@ -45,9 +45,18 @@
     fr.readAsDataURL(blob);
   });
 
+  // Codigo al azar que se guarda en este navegador: el servidor lo usa para contar los intentos fallidos de clave por dispositivo
+  // (y no para todos juntos) y para distinguir dispositivos en la planilla de accesos. No identifica a la persona.
+  function idDispositivo() {
+    try {
+      let d = localStorage.getItem('dev-id');
+      if (!d) { d = Array.from(crypto.getRandomValues(new Uint8Array(9)), (x) => x.toString(36).padStart(2, '0')).join('').slice(0, 12); localStorage.setItem('dev-id', d); }
+      return d;
+    } catch (e) { return ''; }
+  }
   async function post(payload) {
     // Sin cabecera Content-Type propia: queda text/plain y el navegador no hace preflight CORS.
-    const r = await fetch(C.APPS_SCRIPT_URL, { method: 'POST', body: JSON.stringify({ token: C.TOKEN, ...payload }) });
+    const r = await fetch(C.APPS_SCRIPT_URL, { method: 'POST', body: JSON.stringify({ token: C.TOKEN, dev: idDispositivo(), ...payload }) });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'Error del servidor');
     return j;
@@ -83,6 +92,7 @@
   };
 
   const Store = {
+    interno: false,   // true si se ingresó con la clave interna o de administración
     remoto: REMOTO,
     comprimir,
     soloDigitos,
@@ -111,7 +121,8 @@
         try {
           // Datos del dispositivo para el registro de accesos del tablero (sin IP ni clave).
           let tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (x) { /* sin dato */ }
-          await post({ action: 'pin', pin, ambito, ua: navigator.userAgent, tz, pant: screen.width + 'x' + screen.height, leng: navigator.language, pag: location.pathname, manual: !!manual });
+          const j = await post({ action: 'pin', pin, ambito, ua: navigator.userAgent, tz, pant: screen.width + 'x' + screen.height, leng: navigator.language, pag: location.pathname, manual: !!manual });
+          Store.interno = !!j.interno;   // clave interna o de administracion: habilita la pestaña Mapa de calor
           return true;
         } catch (e) {
           if (/(Clave|PIN) incorrect/.test(e.message)) return false;
@@ -119,6 +130,7 @@
           throw /Demasiados/.test(e.message) ? e : new Error('Sin conexión con Drive. Intenta de nuevo.');
         }
       }
+      Store.interno = pin === C.ADMIN_PIN_PRUEBA;
       return pin === (ambito === 'admin' ? C.ADMIN_PIN_PRUEBA : C.TABLERO_PIN_PRUEBA) || pin === C.ADMIN_PIN_PRUEBA;
     },
 

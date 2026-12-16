@@ -68,13 +68,24 @@ function tokenOk_(t) { return !!prop_('TOKEN') && t === prop_('TOKEN'); }
 function pinOk_(p) { return !!prop_('ADMIN_PIN') && String(p) === prop_('ADMIN_PIN'); }
 function internoOk_(p) { return !!prop_('TABLERO_PIN_INTERNO') && String(p) === prop_('TABLERO_PIN_INTERNO'); }   // clave del tablero para uso interno (+MARKA): se distingue de la del cliente en Accesos
 function tableroOk_(p) { return pinOk_(p) || internoOk_(p) || (!!prop_('TABLERO_PIN') && String(p) === prop_('TABLERO_PIN')); }
-// Limite de intentos: tras MAX_FALLOS claves incorrectas se bloquean las claves (tablero y admin) por BLOQUEO_SEG segundos.
+// Limite de intentos POR DISPOSITIVO: tras MAX_FALLOS claves incorrectas se bloquea solo ese dispositivo por BLOQUEO_SEG segundos
+// (un error de otra persona no bloquea a los demas). Como tope general contra quien cambie de dispositivo a cada intento,
+// MAX_FALLOS_TOTAL fallos de todos juntos en ese tiempo bloquean a todos. Los bloqueos se marcan en rojo en la planilla Accesos.
 const MAX_FALLOS = 5;
+const MAX_FALLOS_TOTAL = 30;
 const BLOQUEO_SEG = 600;
-function bloqueado_() { return Number(CacheService.getScriptCache().get('fallos_clave') || 0) >= MAX_FALLOS; }
-function chequeo_(ok) {
-  if (!ok) { const c = CacheService.getScriptCache(); c.put('fallos_clave', String(Number(c.get('fallos_clave') || 0) + 1), BLOQUEO_SEG); }
-  return ok;
+function dev_(b) { return 'f_' + (String(b && b.dev || '').replace(/[^a-z0-9]/gi, '').slice(0, 20) || 'sinid'); }
+function bloqueado_(b) {
+  const c = CacheService.getScriptCache();
+  return Number(c.get(dev_(b)) || 0) >= MAX_FALLOS || Number(c.get('f_total') || 0) >= MAX_FALLOS_TOTAL;
+}
+function chequeo_(ok, b) {
+  const c = CacheService.getScriptCache(), k = dev_(b);
+  if (ok) { c.remove(k); return true; }   // una clave correcta borra los errores de ese dispositivo
+  const n = Number(c.get(k) || 0) + 1;
+  c.put(k, String(n), BLOQUEO_SEG); c.put('f_total', String(Number(c.get('f_total') || 0) + 1), BLOQUEO_SEG);
+  if (n === MAX_FALLOS && b && b.action === 'pin' && b.ambito !== 'admin') registrarAcceso_(b, 'BLOQUEADO: ' + MAX_FALLOS + ' claves incorrectas seguidas');
+  return false;
 }
 // La columna "CI supervisor" de Puntos de venta puede traer una o varias cedulas (separadas por coma, punto y coma o espacio).
 function asignado_(celda, ci) { return String(celda || '').split(/[^0-9]+/).filter(String).indexOf(ci) >= 0; }
@@ -198,11 +209,17 @@ function registrarAcceso_(b, resultado) {
     let id = prop_('ACCESOS_ID');
     if (!id) {
       const ss = SpreadsheetApp.create('Accesos');
-      ss.getSheets()[0].appendRow(['Fecha y hora', 'Resultado', 'Pagina', 'Zona horaria', 'Pantalla', 'Idioma', 'Dispositivo (navegador)']);
+      ss.getSheets()[0].appendRow(['Fecha y hora', 'Resultado', 'Pagina', 'Zona horaria', 'Pantalla', 'Idioma', 'Dispositivo (navegador)', 'ID dispositivo']);
       id = ss.getId(); PropertiesService.getScriptProperties().setProperty('ACCESOS_ID', id);   // se guarda ya, para no crear planillas repetidas si falla el movimiento
       try { const f = DriveApp.getFileById(id); carpeta_(MAESTROS).addFile(f); DriveApp.getRootFolder().removeFile(f); } catch (e2) { Logger.log('No se pudo mover Accesos a 03_Maestros: ' + e2); }
     }
-    SpreadsheetApp.openById(id).getSheets()[0].appendRow([Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'), resultado, String(b.pag || '').slice(0, 80), String(b.tz || '').slice(0, 60), String(b.pant || '').slice(0, 20), String(b.leng || '').slice(0, 20), ua]);
+    const hoja = SpreadsheetApp.openById(id).getSheets()[0];
+    if (!hoja.getRange(1, 8).getValue()) hoja.getRange(1, 8).setValue('ID dispositivo');   // planillas creadas antes de esta columna
+    hoja.appendRow([Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm:ss'), resultado, String(b.pag || '').slice(0, 80), String(b.tz || '').slice(0, 60), String(b.pant || '').slice(0, 20), String(b.leng || '').slice(0, 20), ua, String(b.dev || '').slice(0, 20)]);
+    // Avisos visibles: bloqueo = fila roja con letra blanca en negrita; clave incorrecta = fila rosada con letra roja.
+    const fila = hoja.getRange(hoja.getLastRow(), 1, 1, 8);
+    if (/^bloquead/i.test(resultado)) fila.setBackground('#b71c1c').setFontColor('#ffffff').setFontWeight('bold');
+    else if (resultado === 'Clave incorrecta') fila.setBackground('#fde8e8').setFontColor('#b71c1c');
   } catch (err) { Logger.log('Registro de accesos: ' + err); if (b._prueba) throw err; }   // nunca interrumpe el ingreso (salvo en la prueba manual)
 }
 // Prueba manual: elegila en el editor de Apps Script y pulsa Ejecutar. Autoriza los permisos nuevos y muestra el error, si lo hay.
@@ -236,14 +253,17 @@ function doPost(e) {
     if (b.action === 'foto') return json_({ ok: true, id: guardarFoto_(b) });
     if (b.action === 'nota') { guardarNota_(b); return json_({ ok: true }); }
 
-    if (bloqueado_()) {
-      if (b.action === 'pin' && b.ambito !== 'admin') registrarAcceso_(b, 'Bloqueado por intentos');
+    if (bloqueado_(b)) {
+      if (b.action === 'pin' && b.ambito !== 'admin') {   // se anota un intento bloqueado cada 5 min por dispositivo, para no llenar la planilla
+        const cc = CacheService.getScriptCache(), kb = 'blq_' + dev_(b);
+        if (!cc.get(kb)) { cc.put(kb, '1', 300); registrarAcceso_(b, 'Bloqueado: intento mientras el dispositivo esta bloqueado'); }
+      }
       return json_({ ok: false, error: 'Demasiados intentos. Espera unos minutos.' });
     }
 
     // Tablero del cliente: acepta la clave del tablero o la de administracion.
     if (b.action === 'pdvs') {   // incluye los espacios de cada punto de venta: admin muestra solo esos al cargar planogramas
-      if (!chequeo_(tableroOk_(b.pin))) return json_({ ok: false, error: 'Clave incorrecta' });
+      if (!chequeo_(tableroOk_(b.pin), b)) return json_({ ok: false, error: 'Clave incorrecta' });
       // El tablero cuenta lo que dice la planilla "Espacios por punto de venta"; la lista NUEVO_RELEVAMIENTO solo aplica a la app de relevadores (login).
       const base = esperados_();
       return json_({ ok: true, pdvs: filas_('Puntos de venta').filter(function (x) { return activo_(x[3]); }).map(function (x) {
@@ -251,14 +271,15 @@ function doPost(e) {
       }) });
     }
     if (b.action === 'pin' && b.ambito !== 'admin') {
-      const ok = chequeo_(tableroOk_(b.pin));
+      const ok = chequeo_(tableroOk_(b.pin), b);
+      if (!ok && bloqueado_(b)) return json_({ ok: false, error: 'Demasiados intentos. Espera unos minutos.' });   // el bloqueo ya se anoto
       registrarAcceso_(b, ok ? (pinOk_(b.pin) ? 'Ingreso (clave de administracion)' : internoOk_(b.pin) ? 'Ingreso (clave interna)' : 'Ingreso (cliente)') : 'Clave incorrecta');
-      return ok ? json_({ ok: true }) : json_({ ok: false, error: 'Clave incorrecta' });
+      return ok ? json_({ ok: true, interno: pinOk_(b.pin) || internoOk_(b.pin) }) : json_({ ok: false, error: 'Clave incorrecta' });   // interno: el tablero muestra la pestaña Mapa de calor solo con la clave interna o la de administracion
     }
-    if (b.action === 'fotos') return chequeo_(tableroOk_(b.pin)) ? json_({ ok: true, fotos: listarFotos_().fotos, notas: listarFotos_().notas }) : json_({ ok: false, error: 'Clave incorrecta' });
+    if (b.action === 'fotos') return chequeo_(tableroOk_(b.pin), b) ? json_({ ok: true, fotos: listarFotos_().fotos, notas: listarFotos_().notas }) : json_({ ok: false, error: 'Clave incorrecta' });
 
     // Lo siguiente (planogramas) es solo de administracion.
-    if (!chequeo_(pinOk_(b.pin))) return json_({ ok: false, error: 'PIN incorrecto' });
+    if (!chequeo_(pinOk_(b.pin), b)) return json_({ ok: false, error: 'PIN incorrecto' });
     if (b.action === 'pin') return json_({ ok: true });
     if (b.action === 'limpiarCache') { cacheDel_(['filas_relevadores', 'filas_puntos de venta', 'fotos', 'planos', 'id_relevadores', 'id_puntos de venta', 'id_registro de fotos']); return json_({ ok: true }); }
     if (b.action === 'planograma') {
