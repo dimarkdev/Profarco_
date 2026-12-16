@@ -766,7 +766,7 @@
     window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(m);
     // Distritos (geoBoundaries, CC BY 4.0; recortado al Gran Asunción en data/): se pintan según el % de espacios no encontrados.
     try {
-      const dist = await (await fetch('data/distritos-gran-asuncion.json?v=1')).json();
+      let dist; try { dist = await (await fetch('data/distritos-gran-asuncion-detalle.json?v=1')).json(); } catch (e) { dist = await (await fetch('data/distritos-gran-asuncion.json?v=1')).json(); }   // versión detallada (1,8 MB); si falla, la simplificada (86 KB)
       const kk = (t) => sinTilde(t).replace(/[^a-z0-9]/g, '');
       const porKey = {}; D.forEach((x) => { porKey[kk(x.c)] = x; });
       window.L.geoJSON(dist, {
