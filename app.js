@@ -765,7 +765,8 @@
     // Fondo: contorno de los departamentos de Paraguay (sin servicio de mapas con clave).
     try {
       const topo = await (await fetch('https://cdn.jsdelivr.net/npm/datamaps@0.5.10/src/js/data/pry.topo.json')).json();
-      window.L.geoJSON(window.topojson.feature(topo, topo.objects.pry), { style: { color: '#9aa7b5', weight: 1.2, fillColor: '#ffffff', fillOpacity: 1 }, interactive: false }).addTo(m);
+      window.L.geoJSON(window.topojson.feature(topo, topo.objects.pry), { style: (f) => ({ color: '#475569', weight: 2, fillColor: f.properties.name === 'Asunción' ? '#e2e8f0' : '#f4f6f9', fillOpacity: 1 }), interactive: false,
+        onEachFeature: (f, l) => { if (f.properties.name !== 'Asunción') l.bindTooltip(f.properties.name, { permanent: true, direction: 'center', className: 'lb-depto', interactive: false }); } }).addTo(m);
     } catch (e) { /* sin contorno: se dibujan solo los círculos */ }
     D.filter((x) => x.la !== null).sort((a, b) => b.t - a.t).forEach((x) => {
       window.L.circleMarker([x.la, x.lo], { radius: 7 + Math.sqrt(x.t) * 1.8, fillColor: 'rgb(' + colorCalor(x.p) + ')', fillOpacity: .8, color: '#fff', weight: 2 }).addTo(m)
