@@ -753,7 +753,7 @@
     return new Promise((ok, mal) => {
       const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(l);
       const cargar = (src, luego) => { const sc = document.createElement('script'); sc.src = src; sc.onload = luego; sc.onerror = () => mal(new Error('No se pudo cargar el mapa')); document.head.appendChild(sc); };
-      cargar('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', () => cargar('https://unpkg.com/topojson-client@3.1.0/dist/topojson-client.min.js', ok));
+      cargar('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', ok);
     });
   }
   async function dibujarMapaCalor(D) {
@@ -762,15 +762,20 @@
     if (!document.getElementById('mapa-calor')) return;   // se cambió de pestaña mientras cargaba
     if (mapaCalor) { try { mapaCalor.remove(); } catch (e) { /* ya no existe */ } }
     const m = mapaCalor = window.L.map(caja).setView([-25.33, -57.5], 10);
-    // Fondo: mapa real de OpenStreetMap (gratuito, sin clave; desde el sitio publicado, que envía el origen) con el contorno de los departamentos encima.
+    // Fondo: mapa real de OpenStreetMap (gratuito, sin clave; desde el sitio publicado, que envía el origen) con los distritos pintados encima.
     window.L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(m);
+    // Distritos (geoBoundaries, CC BY 4.0; recortado al Gran Asunción en data/): se pintan según el % de espacios no encontrados.
     try {
-      const topo = await (await fetch('https://cdn.jsdelivr.net/npm/datamaps@0.5.10/src/js/data/pry.topo.json')).json();
-      window.L.geoJSON(window.topojson.feature(topo, topo.objects.pry), { style: (f) => ({ color: '#334155', weight: 2, fillOpacity: 0, dashArray: '6 4' }), interactive: false,
-        onEachFeature: (f, l) => { if (f.properties.name !== 'Asunción') l.bindTooltip(f.properties.name, { permanent: true, direction: 'center', className: 'lb-depto', interactive: false }); } }).addTo(m);
-    } catch (e) { /* sin contorno: se dibujan solo los círculos */ }
+      const dist = await (await fetch('data/distritos-gran-asuncion.json?v=1')).json();
+      const kk = (t) => sinTilde(t).replace(/[^a-z0-9]/g, '');
+      const porKey = {}; D.forEach((x) => { porKey[kk(x.c)] = x; });
+      window.L.geoJSON(dist, {
+        style: (f) => { const x = porKey[kk(f.properties.n)]; return x ? { color: '#334155', weight: 1.5, fillColor: 'rgb(' + colorCalor(x.p) + ')', fillOpacity: .62 } : { color: '#64748b', weight: 1, dashArray: '4 3', fillOpacity: 0 }; },
+        onEachFeature: (f, l) => { const x = porKey[kk(f.properties.n)]; l.bindTooltip(x ? '<b>' + esc(x.c) + '</b><br>' + x.n + ' de ' + x.t + ' no encontrados (' + Math.round(x.p) + '%)' : esc(f.properties.n.replace(/\b\w/g, (c) => c.toUpperCase())) + '<br>Sin relevamientos', { sticky: true, className: 'tt-calor' }); },
+      }).addTo(m);
+    } catch (e) { /* sin distritos: se dibujan solo los círculos */ }
     D.filter((x) => x.la !== null).sort((a, b) => b.t - a.t).forEach((x) => {
-      window.L.circleMarker([x.la, x.lo], { radius: 7 + Math.sqrt(x.t) * 1.8, fillColor: 'rgb(' + colorCalor(x.p) + ')', fillOpacity: .8, color: '#fff', weight: 2 }).addTo(m)
+      window.L.circleMarker([x.la, x.lo], { radius: 4 + Math.sqrt(x.t) * 0.9, fillColor: 'rgb(' + colorCalor(x.p) + ')', fillOpacity: .95, color: '#1d2433', weight: 1.5 }).addTo(m)
         .bindTooltip(x.c + ' ' + x.n + '/' + x.t, { permanent: true, direction: 'top', className: 'lb-calor', offset: [0, -4] })
         .bindPopup('<b>' + x.c + '</b><br>' + x.t + ' espacios<br>' + x.n + ' no encontrados (' + Math.round(x.p) + '%)');
     });
@@ -1195,7 +1200,7 @@
     const DM = vista === 'mapa' ? datosMapaCalor(todas, state.pdvs) : [], TM = DM.reduce((a, x) => a + x.t, 0), NM = DM.reduce((a, x) => a + x.n, 0);
     const secMapa = `<section><h1>Mapa de calor</h1><p class="sub">Uso interno · Espacios no encontrados por ciudad (último registro de cada punto de venta, marca y espacio). No depende de los filtros ni del período.</p>
       <div class="k-grid k3">${kpi('az', 'grid', 'Espacios relevados', TM)}${kpi('az', 'pin', 'No encontrados', NM)}${kpi('az', 'cmp', 'Del total', (TM ? (100 * NM / TM).toFixed(1) : '0') + '%')}</div></section>
-      <section class="panel"><div id="mapa-calor" style="height:560px;border-radius:10px;background:#e8eef4"></div><p class="sub" style="margin-top:8px">Tamaño del círculo: cantidad de espacios. Color: % no encontrado (de crema a rojo oscuro, 33% o más). Se puede acercar y alejar para ver todo Paraguay.</p></section>
+      <section class="panel"><div id="mapa-calor" style="height:560px;border-radius:10px;background:#e8eef4"></div><p class="sub" style="margin-top:8px">Cada distrito se pinta según el % de espacios no encontrados (de crema a rojo oscuro, 33% o más); gris punteado: sin relevamientos. El círculo es más grande cuanto más espacios se relevaron.</p></section>
       <section class="panel"><table style="width:100%;border-collapse:collapse"><tr style="text-align:left"><th>Ciudad</th><th style="text-align:right">Había</th><th style="text-align:right">No encontrados</th><th style="text-align:right">%</th></tr>${DM.map((x) => { const c = colorCalor(x.p), osc = (c[0] * .3 + c[1] * .59 + c[2] * .11) < 140; return `<tr style="border-top:1px solid #e6e9ef"><td style="padding:6px 4px">${esc(x.c)}</td><td style="text-align:right">${x.t}</td><td style="text-align:right">${x.n}</td><td style="text-align:right"><span style="display:inline-block;min-width:54px;text-align:center;padding:2px 8px;border-radius:6px;font-weight:600;background:rgb(${c});color:${osc ? '#fff' : '#1d2433'}">${Math.round(x.p)}%</span></td></tr>`; }).join('')}</table></section>`;
     $app.innerHTML = `<div class="dash-app">
       <aside class="side"><div class="side-brand"><img src="img/logo-masmarka.png" alt="+MARKA"><small>Tablero operativo</small></div>
